@@ -84,6 +84,8 @@
   #notice { margin: 0 0 14px; }
   #notice:empty { display: none; }
   .warn { color: #ffd60a; }
+
+  [hidden] { display: none !important; }
 </style>
 </head>
 <body>
@@ -525,8 +527,18 @@ async function startCamera(announceReady) {
 
   let stream = null;
   let micBlocked = false;
+  /* audio-fix-2026-12-11: raw microphone, no call-style processing */
+  const cleanAudio = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: { ideal: 2 },
+    sampleRate: { ideal: 48000 },
+    sampleSize: { ideal: 16 },
+    latency: { ideal: 0 },
+  };
   try {
-    stream = await navigator.mediaDevices.getUserMedia(wantSound ? { ...base, audio: { echoCancellation: true, noiseSuppression: true } } : { ...base, audio: false });
+    stream = await navigator.mediaDevices.getUserMedia(wantSound ? { ...base, audio: cleanAudio } : { ...base, audio: false });
   } catch (err) {
     if (wantSound) {
       try {
@@ -593,8 +605,11 @@ function updateFlipLabel() {
 function pickMime() {
   if (!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
   const cands = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
     'video/mp4;codecs=avc1.42E01E',
     'video/mp4',
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp9',
     'video/webm;codecs=vp8',
     'video/webm',
@@ -639,7 +654,9 @@ async function startRecording() {
 
   const q = qualitySettings();
   const mime = pickMime();
+  const hasAudio = !!(state.stream.getAudioTracks && state.stream.getAudioTracks().length);
   const opts = { videoBitsPerSecond: q.bps };
+  if (hasAudio) opts.audioBitsPerSecond = 192000;
   if (mime) opts.mimeType = mime;
 
   let rec = null;
