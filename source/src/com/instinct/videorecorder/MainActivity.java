@@ -678,7 +678,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.elapsedView.setTextColor(-1);
         this.elapsedView.setFocusable(true);
         this.elapsedView.setFocusableInTouchMode(false);
-        this.elapsedView.setImportantForAccessibility(2);
+        this.elapsedView.setImportantForAccessibility(1);
         this.elapsedView.setVisibility(8);
         linearLayout2.addView(this.elapsedView);
         linearLayout2.addView(this.recordPanel);
@@ -789,20 +789,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         });
         this.settingsPanel.addView(this.vibrateBox);
-        android.widget.CheckBox checkBox2 = new android.widget.CheckBox(this);
-        this.mirrorBox = checkBox2;
-        trLabel(checkBox2, "Swap left and right");
-        this.mirrorBox.setChecked(true);
-        this.mirrorBox.setTextColor(-1);
-        this.mirrorBox.setTextSize(18.0f);
-        this.mirrorBox.setOnClickListener(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.5
-            @Override // android.view.View.OnClickListener
-            public void onClick(android.view.View view) {
-                com.instinct.videorecorder.MainActivity.this.noteTouch();
-                com.instinct.videorecorder.MainActivity.this.applyPreviewMirror();
-            }
-        });
-        this.settingsPanel.addView(this.mirrorBox);
+        // The old "Swap left and right" checkbox is gone: it was impossible to explain to a blind
+        // user, and getting it wrong flips every left and right instruction. The app now always
+        // mirrors the front camera, which is the setting that was correct on his phone.
         this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
         this.btnSaveSpot = addButton(this.recordPanel, "Save my good spot");
         this.btnSpotBack = addButton(this.recordPanel, "Go back to my spot");
@@ -820,6 +809,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }));
         this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
         this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
+        android.view.ViewGroup reportParent = (android.view.ViewGroup) this.btnReport.getParent();
+        if (reportParent != null) {
+            reportParent.removeView(this.btnReport);
+        }
+        android.widget.LinearLayout.LayoutParams reportParams = new android.widget.LinearLayout.LayoutParams(-1, dp(52));
+        this.root.addView(this.btnReport, 0, reportParams);
+        this.reportInResult = false;
         this.btnStart = addButton(this.recordPanel, "Start recording");
         this.btnPause = addButton(this.recordPanel, "Pause recording");
         this.btnStop = addButton(this.recordPanel, "Stop recording");
@@ -967,8 +963,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void trLabel(android.widget.TextView textView, java.lang.String str) {
         textView.setText(com.instinct.videorecorder.Lang.tr(str));
+        textView.setContentDescription(com.instinct.videorecorder.Lang.tr(str));
+        applyTextLocale(textView);
         this.trViews.add(textView);
         this.trKeys.add(str);
+    }
+
+    /** Tells the platform which language this label is written in, so the voice matches the words. */
+    private void applyTextLocale(android.widget.TextView textView) {
+        try {
+            java.util.Locale locale = com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.HI ? new java.util.Locale("hi", "IN") : com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.GU ? new java.util.Locale("gu", "IN") : java.util.Locale.ENGLISH;
+            textView.setTextLocale(locale);
+        } catch (java.lang.Throwable th) {
+        }
     }
 
     private java.lang.String[] trAll(java.lang.String[] strArr) {
@@ -995,10 +1002,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private void relabel() {
         this.relabelling = true;
         for (int i = 0; i < this.trViews.size(); i++) {
-            this.trViews.get(i).setText(com.instinct.videorecorder.Lang.tr(this.trKeys.get(i)));
+            android.widget.TextView textView = this.trViews.get(i);
+            java.lang.String text = com.instinct.videorecorder.Lang.tr(this.trKeys.get(i));
+            textView.setText(text);
+            textView.setContentDescription(text);
+            applyTextLocale(textView);
         }
         rebuildSpinner(this.quality, QUALITY_UI);
         rebuildSpinner(this.repeatSpinner, REPEAT_UI);
+        if (this.quality != null) {
+            this.quality.setContentDescription(com.instinct.videorecorder.Lang.tr("Quality"));
+        }
+        if (this.repeatSpinner != null) {
+            this.repeatSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance repeat speed"));
+        }
+        if (this.langSpinner != null) {
+            this.langSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance language"));
+        }
+        if (this.elapsedView != null && this.elapsedShown >= 0) {
+            java.lang.String text2 = com.instinct.videorecorder.Lang.elapsedText(this.elapsedShown);
+            this.elapsedView.setText(text2);
+            this.elapsedView.setContentDescription(text2);
+            applyTextLocale(this.elapsedView);
+        }
         this.relabelling = false;
         updateUi();
     }
@@ -1013,6 +1039,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         relabel();
         this.lastGuideText = null;
         this.lastVerdictText = null;
+        this.lastSummary = "";
+        this.spokenKey = "";
+        this.pendingCountText = "";
+        this.pendingSpotText = "";
+        this.status.setText("");
         say(com.instinct.videorecorder.Lang.tr(i2 == com.instinct.videorecorder.Lang.HI ? "Guidance will now be spoken in Hindi." : i2 == com.instinct.videorecorder.Lang.GU ? "Guidance will now be spoken in Gujarati." : "Guidance will now be spoken in English."));
     }
 
@@ -1131,20 +1162,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastSayAt = android.os.SystemClock.uptimeMillis();
     }
 
+    /** The report button now stays at the top of the screen, so this only records the state. */
     private void moveReportButton(boolean z) {
-        android.widget.Button button = this.btnReport;
-        if (button == null || this.reportInResult == z) {
-            return;
-        }
-        android.view.ViewGroup viewGroup = (android.view.ViewGroup) button.getParent();
-        if (viewGroup != null) {
-            viewGroup.removeView(this.btnReport);
-        }
-        if (z) {
-            this.resultPanel.addView(this.btnReport, 0);
-        } else {
-            this.recordPanel.addView(this.btnReport, 1);
-        }
         this.reportInResult = z;
     }
 
@@ -1953,7 +1972,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /* JADX INFO: Access modifiers changed from: private */
     public void applyPreviewMirror() {
         android.widget.CheckBox checkBox;
-        boolean z = this.facing == 1 && (checkBox = this.mirrorBox) != null && checkBox.isChecked();
+        boolean z = this.facing == 1;
         android.view.SurfaceView surfaceView = this.preview;
         if (surfaceView != null) {
             surfaceView.setScaleX(z ? -1.0f : 1.0f);
@@ -2218,9 +2237,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 double spotW = this.prefs.getFloat("spot_w", 0.3f);
                 double spotDist = this.prefs.getFloat("spot_dist", 0.0f);
                 double dx = (bx + (bwd / 2.0d)) - spotCx;
-                if (!this.mirrorBox.isChecked()) {
-                    dx = -dx;
-                }
                 double dy = (by + (bhd / 2.0d)) - spotCy;
                 com.instinct.videorecorder.MpFaceMesh.Mesh meshSpot = this.lastMesh;
                 double distNow = (meshSpot != null && meshSpot.found) ? meshSpot.distanceCm : 0.0d;
@@ -2261,7 +2277,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 guide = new java.lang.String[]{"none", "No face in view. Point the camera at your face, and check that the light is on your face."};
             }
         } else {
-            guide = com.instinct.videorecorder.Guide.analyse(bx, by, bwd, bhd, this.mirrorBox.isChecked(), this.darkState);
+            guide = com.instinct.videorecorder.Guide.analyse(bx, by, bwd, bhd, true, this.darkState);
         }
         if (has) {
             this.lastOffsetX = (bx + (bwd / 2.0d)) - 0.5d;
@@ -2926,7 +2942,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.quality.setEnabled(!this.recording);
         this.repeatSpinner.setEnabled(!this.recording);
         this.soundBox.setEnabled(!this.recording);
-        this.mirrorBox.setEnabled(!this.recording);
     }
 
     @Override // android.app.Activity
