@@ -211,6 +211,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private java.lang.String pendingKey = "";
     private long pendingSince;
     private java.lang.String detectorUsed = "none";
+    private volatile int mlKitFrames = 0;
+    private volatile int mpFrames = 0;
+    private volatile int haarFrames = 0;
     private final java.util.ArrayList<java.lang.Long> guideChangeTimes = new java.util.ArrayList<java.lang.Long>();
     private double lastMovePx;
     private final double[] moveWin = new double[120];
@@ -1911,22 +1914,32 @@ public class MainActivity extends android.app.Activity implements android.view.S
         return this.guideChangeTimes.size();
     }
 
+    /**
+     * Names the detector that actually produced the last frame's boxes first, so the line can
+     * never lead with a detector that is merely loaded. It used to lead with MediaPipe whatever
+     * was in use, which made the experiment look like a failure when it was not.
+     */
     private java.lang.String detectorLine() {
-        com.instinct.videorecorder.MpFace mpFace = this.mp;
-        java.lang.String str;
-        if (mpFace != null && mpFace.ready && !this.mpBroken) {
-            str = "MediaPipe BlazeFace short range, advanced, ready";
-        } else if (this.mpBroken) {
-            str = "MediaPipe stopped working, using Haar fallback";
-        } else if (mpFace == null) {
-            str = "MediaPipe still loading, using Haar fallback";
+        java.lang.String used;
+        if ("ML Kit".equals(this.detectorUsed)) {
+            used = "ML Kit bundled";
+        } else if ("advanced".equals(this.detectorUsed) || "advanced, following".equals(this.detectorUsed) || "advanced, centre crop".equals(this.detectorUsed)) {
+            used = "MediaPipe BlazeFace";
+        } else if ("fallback".equals(this.detectorUsed)) {
+            used = "Haar fallback";
         } else {
-            str = "MediaPipe " + mpFace.status + ", using Haar fallback";
+            used = "none yet";
         }
+        StringBuilder sb = new StringBuilder(used);
+        sb.append(" (last frame ").append(this.detectorUsed).append(")")
+                .append(", frames this session: ML Kit ").append(this.mlKitFrames)
+                .append(", MediaPipe ").append(this.mpFrames)
+                .append(", Haar ").append(this.haarFrames);
+        com.instinct.videorecorder.MpFace mpFace = this.mp;
         if (mpFace != null && mpFace.ready) {
-            str = str + ", last inference " + mpFace.lastMs + " ms";
+            sb.append(", MediaPipe last inference ").append(mpFace.lastMs).append(" ms");
         }
-        return str + ", used last frame: " + this.detectorUsed;
+        return sb.toString();
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2462,6 +2475,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.lastDetAt = uptimeMillis;
                 this.detRuns++;
                 this.detectorUsed = "ML Kit";
+                this.mlKitFrames++;
                 bright = mlkitNow.lastGray;
                 bw = mlkitNow.lastW;
                 bh = mlkitNow.lastH;
@@ -2473,6 +2487,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.lastDetAt = uptimeMillis;
                 this.detRuns++;
                 this.detectorUsed = "advanced";
+                this.mpFrames++;
                 bright = mpFace.lastGray;
                 bw = mpFace.lastW;
                 bh = mpFace.lastH;
@@ -2514,6 +2529,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             this.detectorUsed = "fallback";
             this.haarRuns++;
+            this.haarFrames++;
             int[] dims = new int[2];
             int[] gray = com.instinct.videorecorder.FrameGray.nv21ToGray(bArr, i, i2, i3, java.lang.Math.max(i, i2), dims);
             bw = dims[0];
