@@ -1,0 +1,1808 @@
+package com.instinct.videorecorder;
+
+/* loaded from: classes.dex */
+public class MainActivity extends android.app.Activity implements android.view.SurfaceHolder.Callback {
+    private static final long GUIDE_MIN_GAP = 600;
+    private static final long GUIDE_REPEAT_GAP = 12000;
+    private static final long QUIET_AFTER_TOUCH = 800;
+    private static final int[] REPEAT_SECONDS = {0, 1, 2, 4};
+    private static final String[] REPEAT_WORDS = {"Guidance will keep speaking with no gap.", "Guidance will repeat every 1 second.", "Guidance will repeat every 2 seconds.", "Guidance will repeat every 4 seconds."};
+    private static final int REQ_PERMS = 10;
+    private static final java.lang.String TAG = "VideoRecorder";
+    private android.os.Handler bg;
+    private android.os.HandlerThread bgThread;
+    private android.widget.Button btnAgain;
+    private android.widget.Button btnDiagnose;
+    private android.widget.Button btnFlip;
+    private android.widget.Button btnPause;
+    private android.widget.Button btnPausePlay;
+    private android.widget.Button btnPlay;
+    private android.widget.Button btnReport;
+    private android.widget.Button btnSave;
+    private android.widget.Button btnShare;
+    private android.widget.Button btnStart;
+    private android.widget.Button btnStop;
+    private android.widget.Button btnWhere;
+    private android.hardware.camera2.CameraDevice cameraDevice;
+    private java.lang.String cameraIdStr;
+    private android.hardware.camera2.CameraManager cameraManager;
+    private boolean cameraOpen;
+    private java.io.File currentFile;
+    private byte[] detectBuffer;
+    private volatile boolean detectBusy;
+    private long framesTotal;
+    private com.instinct.videorecorder.HaarFace haar;
+    private android.view.SurfaceHolder holder;
+    private boolean inResult;
+    private long lastDetectAt;
+    private long lastFrameMs;
+    private long lastGuideAt;
+    private java.lang.String lastGuideText;
+    private int lastLuma;
+    private long lastSayAt;
+    private volatile java.lang.String lastVerdictText;
+    private byte[] lumaBuf;
+    private android.widget.CheckBox mirrorBox;
+    private boolean paused;
+    private boolean pendingRecordStart;
+    private android.widget.VideoView player;
+    private android.content.SharedPreferences prefs;
+    private java.lang.String prevText;
+    private android.view.SurfaceView preview;
+    private int previewHeight;
+    private int previewRotation;
+    private int previewWidth;
+    private android.widget.Spinner quality;
+    private long quietUntil;
+    private android.media.ImageReader reader;
+    private android.widget.LinearLayout recordPanel;
+    private android.media.MediaRecorder recorder;
+    private android.view.Surface recorderSurface;
+    private boolean recording;
+    private int repeatCount;
+    private android.widget.Spinner repeatSpinner;
+    private boolean reportInResult;
+    private android.widget.LinearLayout resultPanel;
+    private android.widget.LinearLayout root;
+    private android.net.Uri savedUri;
+    private android.hardware.camera2.CameraCaptureSession session;
+    private boolean sessionReady;
+    private android.widget.LinearLayout settingsPanel;
+    private volatile com.instinct.videorecorder.MainActivity.Snap snap;
+    private android.widget.CheckBox soundBox;
+    private android.widget.TextView status;
+    private boolean surfaceReady;
+    private boolean talkBackOn;
+    private android.speech.tts.TextToSpeech tts;
+    private boolean ttsReady;
+    private int facing = 1;
+    private int cameraId = -1;
+    private int sensorOrientation = 90;
+    private int lastRotUsed = -1;
+    private volatile int lastBoxes = 0;
+    private double lastBestW = 0.0d;
+    private double lastBestCx = 0.0d;
+    private double lastBestCy = 0.0d;
+    private boolean modelReady = false;
+    private long lastSweepAt = 0;
+    private int frameSeq = 0;
+    private int searchMode = 0;
+    private long lastFullSweepAt = 0;
+    private boolean rotLocked = false;
+    private boolean darkState = false;
+    private int lastFacePxW = 0;
+    private long lastFaceAt = 0;
+    private long lastRotLockAt = 0;
+    private boolean frameStallWarned = false;
+    private long lastFrameRecoveryAt = 0;
+    private final java.util.concurrent.ExecutorService detectPool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private volatile java.lang.String lastVerdictKey = "";
+    private final long[] frameTimes = new long[64];
+    private int frameTimeIdx = 0;
+    private long cascadeParseMs = -1;
+    private long lastAnalyseMs = -1;
+    private volatile com.instinct.videorecorder.MpFace mp;
+    private boolean mpBroken;
+    private final com.instinct.videorecorder.Tracker tracker = new com.instinct.videorecorder.Tracker();
+    private volatile long lastVerdictAt;
+    private long lastSpeakAt;
+    private int utterSeq;
+    private java.lang.String spokenKey = "";
+    private java.lang.String detectorUsed = "none";
+    private final java.util.ArrayList<java.lang.Long> guideChangeTimes = new java.util.ArrayList<java.lang.Long>();
+    private double lastMovePx;
+    private double sumMovePx;
+    private int moveCount;
+    private final java.util.ArrayList<java.lang.String> eventLog = new java.util.ArrayList<>();
+    private int qualitySel = 0;
+    private int repeatIndex = 0;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.lang.Runnable repeatTick = new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.20
+        @Override // java.lang.Runnable
+        public void run() {
+            long uptimeMillis = android.os.SystemClock.uptimeMillis();
+            if (!com.instinct.videorecorder.MainActivity.this.recording) {
+                com.instinct.videorecorder.MainActivity.this.frameStallWarned = false;
+            }
+            boolean z = com.instinct.videorecorder.MainActivity.this.lastFrameMs == 0 || uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameMs > 3000;
+            if (z && com.instinct.videorecorder.MainActivity.this.recording && !com.instinct.videorecorder.MainActivity.this.frameStallWarned && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSayAt > 4000) {
+                com.instinct.videorecorder.MainActivity.this.frameStallWarned = true;
+                com.instinct.videorecorder.MainActivity.this.logEvent("picture frames stalled during recording");
+                com.instinct.videorecorder.MainActivity.this.say("Recording. The camera has stopped sending pictures, so guidance is paused.");
+            }
+            if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis >= com.instinct.videorecorder.MainActivity.this.quietUntil && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
+                com.instinct.videorecorder.MainActivity.access$3208(com.instinct.videorecorder.MainActivity.this);
+                com.instinct.videorecorder.MainActivity.this.maybeRepeat();
+            }
+            com.instinct.videorecorder.MainActivity.this.ui.postDelayed(this, 250L);
+        }
+    };
+    private final android.hardware.camera2.CameraDevice.StateCallback deviceCallback = new android.hardware.camera2.CameraDevice.StateCallback() { // from class: com.instinct.videorecorder.MainActivity.21
+        @Override // android.hardware.camera2.CameraDevice.StateCallback
+        public void onOpened(android.hardware.camera2.CameraDevice cameraDevice) {
+            com.instinct.videorecorder.MainActivity.this.cameraDevice = cameraDevice;
+            com.instinct.videorecorder.MainActivity.this.cameraOpen = true;
+            com.instinct.videorecorder.MainActivity.this.logEvent("camera " + com.instinct.videorecorder.MainActivity.this.cameraIdStr + " opened, detector pictures " + com.instinct.videorecorder.MainActivity.this.previewWidth + "x" + com.instinct.videorecorder.MainActivity.this.previewHeight);
+            com.instinct.videorecorder.MainActivity.this.createSession(false);
+            final android.media.CamcorderProfile pickProfile = com.instinct.videorecorder.MainActivity.this.pickProfile();
+            com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.21.1
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity.this.applyPreviewMirror();
+                    com.instinct.videorecorder.MainActivity.this.updateUi();
+                    com.instinct.videorecorder.MainActivity.this.say("Camera ready. " + (com.instinct.videorecorder.MainActivity.this.facing == 1 ? "Front camera." : "Back camera.") + " " + com.instinct.videorecorder.MainActivity.this.qualityName(com.instinct.videorecorder.MainActivity.this.qualitySel) + ", " + pickProfile.videoFrameWidth + " by " + pickProfile.videoFrameHeight + ".");
+                }
+            });
+        }
+
+        @Override // android.hardware.camera2.CameraDevice.StateCallback
+        public void onDisconnected(android.hardware.camera2.CameraDevice cameraDevice) {
+            cameraDevice.close();
+            com.instinct.videorecorder.MainActivity.this.cameraDevice = null;
+            com.instinct.videorecorder.MainActivity.this.cameraOpen = false;
+            com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.21.2
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity.this.say("The camera was taken by another app. Double tap Switch camera to start it again.");
+                }
+            });
+        }
+
+        @Override // android.hardware.camera2.CameraDevice.StateCallback
+        public void onError(android.hardware.camera2.CameraDevice cameraDevice, int i) {
+            android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "camera error " + i);
+            com.instinct.videorecorder.MainActivity.this.logEvent("camera error " + i);
+            cameraDevice.close();
+            com.instinct.videorecorder.MainActivity.this.cameraDevice = null;
+            com.instinct.videorecorder.MainActivity.this.cameraOpen = false;
+            com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.21.3
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity.this.say("The camera could not start. Double tap Switch camera to try again.");
+                }
+            });
+        }
+    };
+    private int sessionAttempt = 0;
+    private final android.media.ImageReader.OnImageAvailableListener imageListener = new android.media.ImageReader.OnImageAvailableListener() { // from class: com.instinct.videorecorder.MainActivity.23
+        @Override // android.media.ImageReader.OnImageAvailableListener
+        public void onImageAvailable(android.media.ImageReader imageReader) {
+            android.media.Image image = null;
+            try {
+                image = imageReader.acquireLatestImage();
+                if (image == null) {
+                    return;
+                }
+                int width = image.getWidth();
+                int height = image.getHeight();
+                android.media.Image.Plane plane = image.getPlanes()[0];
+                java.nio.ByteBuffer buffer = plane.getBuffer();
+                int rowStride = plane.getRowStride();
+                int pixelStride = plane.getPixelStride();
+                if (com.instinct.videorecorder.MainActivity.this.lumaBuf == null || com.instinct.videorecorder.MainActivity.this.lumaBuf.length != width * height) {
+                    com.instinct.videorecorder.MainActivity.this.lumaBuf = new byte[width * height];
+                }
+                byte[] bArr = com.instinct.videorecorder.MainActivity.this.lumaBuf;
+                buffer.rewind();
+                if (pixelStride == 1 && rowStride == width) {
+                    buffer.get(bArr, 0, width * height);
+                } else {
+                    for (int i = 0; i < height; i++) {
+                        int i2 = i * rowStride;
+                        for (int i3 = 0; i3 < width; i3++) {
+                            int i4 = (i3 * pixelStride) + i2;
+                            bArr[(i * width) + i3] = i4 < buffer.limit() ? buffer.get(i4) : (byte) 0;
+                        }
+                    }
+                }
+                com.instinct.videorecorder.MainActivity.this.handleFrame(bArr, width, height);
+            } catch (java.lang.Throwable th) {
+                android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "picture frame failed", th);
+            } finally {
+                if (image != null) {
+                    image.close();
+                }
+            }
+        }
+    };
+
+    static /* synthetic */ int access$3208(com.instinct.videorecorder.MainActivity mainActivity) {
+        int i = mainActivity.repeatCount;
+        mainActivity.repeatCount = i + 1;
+        return i;
+    }
+
+    static /* synthetic */ int access$4808(com.instinct.videorecorder.MainActivity mainActivity) {
+        int i = mainActivity.sessionAttempt;
+        mainActivity.sessionAttempt = i + 1;
+        return i;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* loaded from: classes.dex */
+    public static final class Snap {
+        final int boxes;
+        final double cx;
+        final double cy;
+        final java.lang.String key;
+        final int luma;
+        final int rot;
+        final int searchMode;
+        final java.lang.String text;
+        final double w;
+
+        Snap(int i, java.lang.String str, java.lang.String str2, double d, double d2, double d3, int i2, int i3, int i4) {
+            this.boxes = i;
+            this.key = str;
+            this.text = str2;
+            this.w = d;
+            this.cx = d2;
+            this.cy = d3;
+            this.luma = i2;
+            this.rot = i3;
+            this.searchMode = i4;
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onCreate(android.os.Bundle bundle) {
+        super.onCreate(bundle);
+        getWindow().addFlags(128);
+        android.view.accessibility.AccessibilityManager accessibilityManager = (android.view.accessibility.AccessibilityManager) getSystemService("accessibility");
+        this.talkBackOn = accessibilityManager != null && accessibilityManager.isTouchExplorationEnabled();
+        this.tts = new android.speech.tts.TextToSpeech(this, new android.speech.tts.TextToSpeech.OnInitListener() { // from class: com.instinct.videorecorder.MainActivity.1
+            @Override // android.speech.tts.TextToSpeech.OnInitListener
+            public void onInit(int i) {
+                if (i == 0) {
+                    com.instinct.videorecorder.MainActivity.this.ttsReady = true;
+                    com.instinct.videorecorder.MainActivity.this.tts.setLanguage(java.util.Locale.ENGLISH);
+                    com.instinct.videorecorder.MainActivity.this.tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                        @Override // android.speech.tts.UtteranceProgressListener
+                        public void onStart(java.lang.String str) {
+                        }
+
+                        @Override // android.speech.tts.UtteranceProgressListener
+                        public void onDone(java.lang.String str) {
+                            com.instinct.videorecorder.MainActivity.this.onUtteranceEnd(str);
+                        }
+
+                        @Override // android.speech.tts.UtteranceProgressListener
+                        public void onError(java.lang.String str) {
+                            com.instinct.videorecorder.MainActivity.this.onUtteranceEnd(str);
+                        }
+                    });
+                }
+            }
+        });
+        android.content.SharedPreferences sharedPreferences = getSharedPreferences("vr", 0);
+        this.prefs = sharedPreferences;
+        int i = sharedPreferences.getInt("repeat_index", 0);
+        this.repeatIndex = i;
+        if (i < 0 || i >= REPEAT_SECONDS.length) {
+            this.repeatIndex = 0;
+        }
+        buildUi();
+        this.ui.postDelayed(this.repeatTick, 1200L);
+        new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.2
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    com.instinct.videorecorder.HaarFace.NORM_MODE = 1;
+                    com.instinct.videorecorder.HaarFace.MIN_COUNT = 3;
+                    long uptimeMillis = android.os.SystemClock.uptimeMillis();
+                    final com.instinct.videorecorder.HaarFace loadFromAssets = com.instinct.videorecorder.HaarFace.loadFromAssets(com.instinct.videorecorder.MainActivity.this.getAssets(), "haarcascade_frontalface_default.xml");
+                    com.instinct.videorecorder.MainActivity.this.cascadeParseMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+                    com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.2.1
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            com.instinct.videorecorder.MainActivity.this.haar = loadFromAssets;
+                            com.instinct.videorecorder.MainActivity.this.modelReady = true;
+                        }
+                    });
+                } catch (java.lang.Throwable th) {
+                    android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "face model failed to load", th);
+                }
+            }
+        }).start();
+        new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.99
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MpFace created = com.instinct.videorecorder.MpFace.create(com.instinct.videorecorder.MainActivity.this.getApplicationContext());
+                com.instinct.videorecorder.MainActivity.this.mp = created;
+                com.instinct.videorecorder.MainActivity.this.logEvent("advanced detector " + created.status + (created.loadMs >= 0 ? " in " + created.loadMs + " ms" : ""));
+            }
+        }).start();
+        if (!hasPermissions()) {
+            requestPermissions(new java.lang.String[]{"android.permission.CAMERA", "android.permission.RECORD_AUDIO"}, REQ_PERMS);
+        }
+    }
+
+    private int dp(int i) {
+        return (int) android.util.TypedValue.applyDimension(1, i, getResources().getDisplayMetrics());
+    }
+
+    private void buildUi() {
+        android.widget.LinearLayout linearLayout = new android.widget.LinearLayout(this);
+        this.root = linearLayout;
+        linearLayout.setOrientation(1);
+        this.root.setBackgroundColor(android.graphics.Color.parseColor("#101014"));
+        this.root.setPadding(dp(12), dp(12), dp(12), dp(12));
+        android.view.SurfaceView surfaceView = new android.view.SurfaceView(this);
+        this.preview = surfaceView;
+        android.view.SurfaceHolder holder = surfaceView.getHolder();
+        this.holder = holder;
+        holder.addCallback(this);
+        android.widget.FrameLayout frameLayout = new android.widget.FrameLayout(this);
+        frameLayout.addView(this.preview, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        this.root.addView(frameLayout, new android.widget.LinearLayout.LayoutParams(-1, 0, 0.7f));
+        this.preview.setImportantForAccessibility(2);
+        android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
+        android.widget.LinearLayout linearLayout2 = new android.widget.LinearLayout(this);
+        linearLayout2.setOrientation(1);
+        scrollView.addView(linearLayout2);
+        this.root.addView(scrollView, new android.widget.LinearLayout.LayoutParams(-1, 0, 1.3f));
+        android.widget.TextView textView = new android.widget.TextView(this);
+        this.status = textView;
+        textView.setTextColor(-1);
+        this.status.setTextSize(18.0f);
+        this.status.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        this.status.setPadding(0, dp(8), 0, dp(8));
+        linearLayout2.addView(this.status);
+        android.widget.LinearLayout linearLayout3 = new android.widget.LinearLayout(this);
+        this.recordPanel = linearLayout3;
+        linearLayout3.setOrientation(1);
+        linearLayout2.addView(this.recordPanel);
+        android.widget.LinearLayout linearLayout4 = new android.widget.LinearLayout(this);
+        this.settingsPanel = linearLayout4;
+        linearLayout4.setOrientation(1);
+        android.widget.TextView textView2 = new android.widget.TextView(this);
+        textView2.setText("Quality");
+        textView2.setTextColor(-3355444);
+        textView2.setTextSize(16.0f);
+        this.settingsPanel.addView(textView2);
+        this.quality = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter arrayAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, new java.lang.String[]{"High, 1080p", "Medium, 720p", "Low, 480p"});
+        arrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        this.quality.setAdapter((android.widget.SpinnerAdapter) arrayAdapter);
+        this.quality.setSelection(0);
+        this.quality.setContentDescription("Quality. High 1080p is the default");
+        this.quality.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.3
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                com.instinct.videorecorder.MainActivity.this.qualitySel = i;
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+            }
+
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(android.widget.AdapterView<?> adapterView) {
+            }
+        });
+        this.settingsPanel.addView(this.quality);
+        android.widget.TextView textView3 = new android.widget.TextView(this);
+        textView3.setText("Guidance repeat speed");
+        textView3.setTextColor(-3355444);
+        textView3.setTextSize(16.0f);
+        this.settingsPanel.addView(textView3);
+        this.repeatSpinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter arrayAdapter2 = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, new java.lang.String[]{"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"});
+        arrayAdapter2.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        this.repeatSpinner.setAdapter((android.widget.SpinnerAdapter) arrayAdapter2);
+        this.repeatSpinner.setSelection(this.repeatIndex);
+        this.repeatSpinner.setContentDescription("Guidance repeat speed. Default, as fast as possible, with no gaps");
+        this.repeatSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.4
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                com.instinct.videorecorder.MainActivity.this.repeatIndex = i;
+                com.instinct.videorecorder.MainActivity.this.getSharedPreferences("vr", 0).edit().putInt("repeat_index", i).apply();
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                com.instinct.videorecorder.MainActivity.this.quietUntil = android.os.SystemClock.uptimeMillis() + 400;
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.REPEAT_WORDS[i]);
+            }
+
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(android.widget.AdapterView<?> adapterView) {
+            }
+        });
+        this.settingsPanel.addView(this.repeatSpinner);
+        android.widget.CheckBox checkBox = new android.widget.CheckBox(this);
+        this.soundBox = checkBox;
+        checkBox.setText("Record sound");
+        this.soundBox.setChecked(true);
+        this.soundBox.setTextColor(-1);
+        this.soundBox.setTextSize(18.0f);
+        this.settingsPanel.addView(this.soundBox);
+        android.widget.CheckBox checkBox2 = new android.widget.CheckBox(this);
+        this.mirrorBox = checkBox2;
+        checkBox2.setText("Swap left and right");
+        this.mirrorBox.setChecked(true);
+        this.mirrorBox.setTextColor(-1);
+        this.mirrorBox.setTextSize(18.0f);
+        this.mirrorBox.setOnClickListener(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.5
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                com.instinct.videorecorder.MainActivity.this.applyPreviewMirror();
+            }
+        });
+        this.settingsPanel.addView(this.mirrorBox);
+        this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
+        this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
+        this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
+        this.btnStart = addButton(this.recordPanel, "Start recording");
+        this.btnPause = addButton(this.recordPanel, "Pause recording");
+        this.btnStop = addButton(this.recordPanel, "Stop recording");
+        android.widget.Button addButton = addButton(this.recordPanel, "Switch to back camera");
+        this.btnFlip = addButton;
+        addButton.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.6
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity mainActivity = com.instinct.videorecorder.MainActivity.this;
+                mainActivity.facing = mainActivity.facing == 1 ? 0 : 1;
+                com.instinct.videorecorder.MainActivity.this.openCamera();
+            }
+        }));
+        this.btnStart.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.7
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.startRecording();
+            }
+        }));
+        this.btnPause.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.8
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.pauseOrResume();
+            }
+        }));
+        this.btnStop.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.9
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.stopRecording();
+            }
+        }));
+        this.btnWhere.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.10
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                java.lang.String str;
+                if (com.instinct.videorecorder.MainActivity.this.lastVerdictText != null) {
+                    str = com.instinct.videorecorder.MainActivity.this.lastVerdictText;
+                } else {
+                    str = "No face in view yet. Point the camera at your face.";
+                }
+                com.instinct.videorecorder.MainActivity.this.say(str);
+            }
+        }));
+        this.btnDiagnose.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.11
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.speakDiagnostics();
+            }
+        }));
+        this.btnReport.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.12
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareReport();
+            }
+        }));
+        android.widget.LinearLayout linearLayout5 = new android.widget.LinearLayout(this);
+        this.resultPanel = linearLayout5;
+        linearLayout5.setOrientation(1);
+        this.resultPanel.setVisibility(8);
+        linearLayout2.addView(this.resultPanel);
+        linearLayout2.addView(this.settingsPanel);
+        android.widget.VideoView videoView = new android.widget.VideoView(this);
+        this.player = videoView;
+        videoView.setLayoutParams(new android.widget.LinearLayout.LayoutParams(-1, dp(220)));
+        this.player.setImportantForAccessibility(2);
+        this.player.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { // from class: com.instinct.videorecorder.MainActivity.13
+            @Override // android.media.MediaPlayer.OnCompletionListener
+            public void onCompletion(android.media.MediaPlayer mediaPlayer) {
+                com.instinct.videorecorder.MainActivity.this.say("Playback finished.");
+            }
+        });
+        this.resultPanel.addView(this.player);
+        android.widget.Button addButton2 = addButton(this.resultPanel, "Play the recording");
+        this.btnPlay = addButton2;
+        addButton2.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.14
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                try {
+                    com.instinct.videorecorder.MainActivity.this.player.start();
+                    com.instinct.videorecorder.MainActivity.this.say("Playing.");
+                } catch (java.lang.Exception e) {
+                    com.instinct.videorecorder.MainActivity.this.say("The recording could not be played.");
+                }
+            }
+        }));
+        android.widget.Button addButton3 = addButton(this.resultPanel, "Pause the recording");
+        this.btnPausePlay = addButton3;
+        addButton3.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.15
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                try {
+                    com.instinct.videorecorder.MainActivity.this.player.pause();
+                    com.instinct.videorecorder.MainActivity.this.say("Playback paused.");
+                } catch (java.lang.Exception e) {
+                }
+            }
+        }));
+        this.btnSave = addButton(this.resultPanel, "Save video to phone");
+        this.btnShare = addButton(this.resultPanel, "Share video");
+        this.btnAgain = addButton(this.resultPanel, "Record another video");
+        this.btnSave.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.16
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.saveToGallery();
+            }
+        }));
+        this.btnShare.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.17
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareVideo();
+            }
+        }));
+        this.btnAgain.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.18
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.showRecordPanel();
+                com.instinct.videorecorder.MainActivity.this.openCamera();
+            }
+        }));
+        setContentView(this.root);
+        updateUi();
+    }
+
+    private android.widget.Button addButton(android.widget.LinearLayout linearLayout, java.lang.String str) {
+        android.widget.Button button = new android.widget.Button(this);
+        button.setText(str);
+        button.setTextSize(18.0f);
+        button.setAllCaps(false);
+        android.widget.LinearLayout.LayoutParams layoutParams = new android.widget.LinearLayout.LayoutParams(-1, dp(60));
+        layoutParams.topMargin = dp(6);
+        linearLayout.addView(button, layoutParams);
+        return button;
+    }
+
+    private android.view.View.OnClickListener click(final android.view.View.OnClickListener onClickListener) {
+        return new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.19
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                onClickListener.onClick(view);
+            }
+        };
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void noteTouch() {
+        this.quietUntil = android.os.SystemClock.uptimeMillis() + QUIET_AFTER_TOUCH;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void say(java.lang.String str) {
+        android.speech.tts.TextToSpeech textToSpeech;
+        this.status.setText(str);
+        this.status.announceForAccessibility(str);
+        if (!this.talkBackOn && this.ttsReady && (textToSpeech = this.tts) != null) {
+            textToSpeech.speak(str, 0, null, "vr");
+        }
+        this.lastSayAt = android.os.SystemClock.uptimeMillis();
+    }
+
+    private void moveReportButton(boolean z) {
+        android.widget.Button button = this.btnReport;
+        if (button == null || this.reportInResult == z) {
+            return;
+        }
+        android.view.ViewGroup viewGroup = (android.view.ViewGroup) button.getParent();
+        if (viewGroup != null) {
+            viewGroup.removeView(this.btnReport);
+        }
+        if (z) {
+            this.resultPanel.addView(this.btnReport, 0);
+        } else {
+            this.recordPanel.addView(this.btnReport, 1);
+        }
+        this.reportInResult = z;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void logEvent(java.lang.String str) {
+        try {
+            this.eventLog.add(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date()) + " " + str);
+            if (this.eventLog.size() > 40) {
+                this.eventLog.remove(0);
+            }
+        } catch (java.lang.Throwable th) {
+        }
+    }
+
+    private java.lang.String buildReport() {
+        java.lang.String str;
+        java.lang.StringBuilder sb = new java.lang.StringBuilder();
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        sb.append("Video recorder diagnostic report\n");
+        try {
+            android.content.pm.PackageInfo packageInfo = getPackageManager().getPackageInfo(getPackageName(), 0);
+            sb.append("App: version ").append(packageInfo.versionName).append(", versionCode ").append(packageInfo.versionCode).append("\n");
+        } catch (java.lang.Throwable th) {
+            sb.append("App: version could not be read\n");
+        }
+        sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+        sb.append("Camera in use: id ").append(this.cameraIdStr).append(", ").append(this.facing == 1 ? "front" : "back").append(", sensor turned ").append(this.sensorOrientation).append("\n");
+        try {
+            android.hardware.camera2.CameraManager cameraManager = (android.hardware.camera2.CameraManager) getSystemService("camera");
+            java.lang.StringBuilder sb2 = new java.lang.StringBuilder();
+            for (java.lang.String str2 : cameraManager.getCameraIdList()) {
+                java.lang.Integer num = (java.lang.Integer) cameraManager.getCameraCharacteristics(str2).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                sb2.append(str2).append("(").append((num == null || num.intValue() != 0) ? "back" : "front").append(", turn ").append((java.lang.Integer) cameraManager.getCameraCharacteristics(str2).get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION)).append(") ");
+            }
+            sb.append("All camera ids: ").append((java.lang.CharSequence) sb2).append("\n");
+        } catch (java.lang.Throwable th2) {
+            sb.append("All camera ids: unavailable\n");
+        }
+        sb.append("Detector picture size: ").append(this.previewWidth).append("x").append(this.previewHeight).append("\n");
+        android.media.CamcorderProfile pickProfile = pickProfile();
+        sb.append("Recording: ").append(pickProfile.videoFrameWidth).append("x").append(pickProfile.videoFrameHeight).append(" at ").append(pickProfile.videoFrameRate).append(" fps, ").append(pickProfile.videoBitRate / 1000).append(" kbps, quality setting ").append(qualityName(this.qualitySel)).append(", sound ").append(this.soundBox.isChecked() ? "on" : "off").append("\n");
+        int i = 0;
+        for (long j : this.frameTimes) {
+            if (j > 0 && uptimeMillis - j <= 3000) {
+                i++;
+            }
+        }
+        sb.append("Picture frames: total ").append(this.framesTotal).append(", last 3 seconds ").append(i).append(", last frame ").append(this.lastFrameMs == 0 ? "never" : (uptimeMillis - this.lastFrameMs) + " ms ago").append("\n");
+        java.lang.String str3 = "yes";
+        sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
+        sb.append("Rotation: chosen ").append(this.previewRotation).append(", last used ").append(this.lastRotUsed).append(", saved front ").append(this.prefs.getInt("rot_front", -1)).append(", saved back ").append(this.prefs.getInt("rot_back", -1)).append("\n");
+        com.instinct.videorecorder.MainActivity.Snap snap = this.snap;
+        java.lang.StringBuilder append = sb.append("Search: ");
+        if (snap == null) {
+            str = "none yet";
+        } else if (snap.searchMode == 1) {
+            str = "quick (near last face size)";
+        } else {
+            str = snap.searchMode == 2 ? "medium" : snap.searchMode == 3 ? "waiting for the next full sweep" : "full";
+        }
+        append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? (uptimeMillis - this.lastFaceAt) + " ms ago" : "never").append("\n");
+        sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(this.moveCount > 0 ? java.lang.Math.round(this.sumMovePx / ((double) this.moveCount)) : 0L).append(" px on average, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
+        sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
+        if (snap != null) {
+            sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
+            if (snap.boxes > 0) {
+                sb.append(", biggest ").append(java.lang.Math.round(snap.w * 100.0d)).append("% wide at ").append(java.lang.Math.round(snap.cx * 100.0d)).append("% across, ").append(java.lang.Math.round(snap.cy * 100.0d)).append("% down");
+            }
+            sb.append(", that frame said: ").append(snap.text);
+        } else {
+            sb.append("Last frame: none analysed yet");
+        }
+        sb.append("\n");
+        java.lang.StringBuilder append2 = sb.append("State: camera ").append(this.cameraOpen ? "open" : "closed").append(", session ").append(this.sessionReady ? "ready" : "not ready").append(", recording ");
+        if (!this.recording) {
+            str3 = "no";
+        } else if (this.paused) {
+            str3 = "paused";
+        }
+        append2.append(str3).append("\n");
+        sb.append("Last spoken guidance: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
+        sb.append("Recent events:\n");
+        java.util.Iterator<java.lang.String> it = this.eventLog.iterator();
+        while (it.hasNext()) {
+            sb.append("  ").append(it.next()).append("\n");
+        }
+        return sb.toString();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void shareReport() {
+        java.lang.String str;
+        try {
+            str = buildReport();
+        } catch (java.lang.Throwable th) {
+            str = "The report could not be built: " + th;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+            intent.setType("text/plain");
+            intent.putExtra("android.intent.extra.SUBJECT", "Video recorder diagnostic report");
+            intent.putExtra("android.intent.extra.TEXT", str);
+            startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            say("Report ready. Choose WhatsApp to send it.");
+        } catch (java.lang.Throwable th2) {
+            android.util.Log.w(TAG, "share report failed", th2);
+            say("The share sheet could not open.");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Removed duplicated region for block: B:14:0x0067 A[Catch: all -> 0x00ea, TryCatch #0 {all -> 0x00ea, blocks: (B:3:0x0009, B:6:0x0017, B:8:0x0026, B:11:0x002e, B:12:0x005d, B:14:0x0067, B:15:0x006c, B:17:0x0077, B:19:0x007b, B:20:0x00c7, B:23:0x00d0, B:25:0x00dd, B:26:0x00e2, B:33:0x00c2, B:34:0x006a, B:35:0x0058), top: B:2:0x0009 }] */
+    /* JADX WARN: Removed duplicated region for block: B:22:0x00cb  */
+    /* JADX WARN: Removed duplicated region for block: B:25:0x00dd A[Catch: all -> 0x00ea, TryCatch #0 {all -> 0x00ea, blocks: (B:3:0x0009, B:6:0x0017, B:8:0x0026, B:11:0x002e, B:12:0x005d, B:14:0x0067, B:15:0x006c, B:17:0x0077, B:19:0x007b, B:20:0x00c7, B:23:0x00d0, B:25:0x00dd, B:26:0x00e2, B:33:0x00c2, B:34:0x006a, B:35:0x0058), top: B:2:0x0009 }] */
+    /* JADX WARN: Removed duplicated region for block: B:31:0x00e0  */
+    /* JADX WARN: Removed duplicated region for block: B:32:0x00ce  */
+    /* JADX WARN: Removed duplicated region for block: B:34:0x006a A[Catch: all -> 0x00ea, TryCatch #0 {all -> 0x00ea, blocks: (B:3:0x0009, B:6:0x0017, B:8:0x0026, B:11:0x002e, B:12:0x005d, B:14:0x0067, B:15:0x006c, B:17:0x0077, B:19:0x007b, B:20:0x00c7, B:23:0x00d0, B:25:0x00dd, B:26:0x00e2, B:33:0x00c2, B:34:0x006a, B:35:0x0058), top: B:2:0x0009 }] */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public void speakDiagnostics() {
+        this.quietUntil = android.os.SystemClock.uptimeMillis() + 30000;
+        try {
+            java.lang.StringBuilder sb = new java.lang.StringBuilder();
+            sb.append(detectorLine()).append(". ");
+            long uptimeMillis = android.os.SystemClock.uptimeMillis();
+            if (this.lastFrameMs != 0 && uptimeMillis - this.lastFrameMs <= 3000) {
+                sb.append("Camera frames arriving, ").append(this.previewWidth).append(" by ").append(this.previewHeight).append(". ");
+            } else {
+                sb.append("No camera frames arriving. ");
+            }
+            sb.append("Brightness ").append(this.lastLuma).append(". ");
+            com.instinct.videorecorder.MainActivity.Snap snap = this.snap;
+            if (snap != null && snap.boxes > 0) {
+                sb.append("Faces found ").append(snap.boxes).append(", tracked face about ").append(java.lang.Math.round(snap.w * 100.0d)).append(" percent wide, at ").append(java.lang.Math.round(snap.cx * 100.0d)).append(" percent across and ").append(java.lang.Math.round(snap.cy * 100.0d)).append(" percent down. ");
+            } else {
+                sb.append("No face found in the last frame. ");
+            }
+            sb.append("Guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds. ");
+            sb.append(this.recording ? "Recording now. " : "");
+            sb.append("Guidance: ").append(this.lastVerdictText == null ? "none yet." : this.lastVerdictText);
+            say(sb.toString());
+        } catch (java.lang.Throwable th) {
+            say("The camera report could not be read.");
+        }
+    }
+
+    public void guide(java.lang.String str, java.lang.String str2) {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        if (uptimeMillis < this.quietUntil) {
+            return;
+        }
+        if (str.equals(this.spokenKey) && uptimeMillis - this.lastSpeakAt < 350) {
+            return;
+        }
+        this.lastGuideAt = uptimeMillis;
+        this.spokenKey = str;
+        this.lastGuideText = str2;
+        speak(str2, true);
+    }
+
+    private void speak(java.lang.String str, boolean z) {
+        if (str == null) {
+            return;
+        }
+        this.status.setText(str);
+        this.lastSpeakAt = android.os.SystemClock.uptimeMillis();
+        this.lastSayAt = this.lastSpeakAt;
+        this.utterSeq++;
+        java.lang.String str2 = "vr" + this.utterSeq;
+        android.speech.tts.TextToSpeech textToSpeech = this.tts;
+        if (this.ttsReady && textToSpeech != null) {
+            textToSpeech.speak(str, z ? 0 : 1, null, str2);
+        } else {
+            this.status.announceForAccessibility(str);
+        }
+    }
+
+    private void onUtteranceEnd(java.lang.String str) {
+        if (str == null || !str.equals("vr" + this.utterSeq)) {
+            return;
+        }
+        this.ui.post(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.98
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MainActivity.this.maybeRepeat();
+            }
+        });
+    }
+
+    private void maybeRepeat() {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        if (!this.cameraOpen || this.inResult || this.lastVerdictText == null) {
+            return;
+        }
+        if (uptimeMillis - this.lastVerdictAt > 1500 || uptimeMillis < this.quietUntil) {
+            return;
+        }
+        if (this.repeatIndex != 0 && uptimeMillis - this.lastSpeakAt < repeatMs()) {
+            return;
+        }
+        speak(this.lastVerdictText, false);
+    }
+
+    private long watchdogMs() {
+        return this.repeatIndex == 0 ? 2500L : repeatMs() + 1200L;
+    }
+
+    private void noteGuideChange() {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        this.guideChangeTimes.add(java.lang.Long.valueOf(uptimeMillis));
+        while (!this.guideChangeTimes.isEmpty() && uptimeMillis - this.guideChangeTimes.get(0).longValue() > 10000) {
+            this.guideChangeTimes.remove(0);
+        }
+    }
+
+    private int guideChangesLast10s() {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        while (!this.guideChangeTimes.isEmpty() && uptimeMillis - this.guideChangeTimes.get(0).longValue() > 10000) {
+            this.guideChangeTimes.remove(0);
+        }
+        return this.guideChangeTimes.size();
+    }
+
+    private java.lang.String detectorLine() {
+        com.instinct.videorecorder.MpFace mpFace = this.mp;
+        java.lang.String str;
+        if (mpFace != null && mpFace.ready && !this.mpBroken) {
+            str = "MediaPipe BlazeFace short range, advanced, ready";
+        } else if (this.mpBroken) {
+            str = "MediaPipe stopped working, using Haar fallback";
+        } else if (mpFace == null) {
+            str = "MediaPipe still loading, using Haar fallback";
+        } else {
+            str = "MediaPipe " + mpFace.status + ", using Haar fallback";
+        }
+        if (mpFace != null && mpFace.ready) {
+            str = str + ", inference " + mpFace.lastMs + " ms";
+        }
+        return str + ", used last frame: " + this.detectorUsed;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public java.lang.String repeatText() {
+        if (("none".equals(this.lastVerdictKey) || "dark".equals(this.lastVerdictKey)) && this.repeatCount % 2 == 1) {
+            if ("dark".equals(this.lastVerdictKey)) {
+                return "Still too dark. Turn on a light, or move near a window.";
+            }
+            return "Still no face in view. Try moving closer, and check that the light is on your face.";
+        }
+        return this.lastVerdictText;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public long repeatMs() {
+        return REPEAT_SECONDS[this.repeatIndex] * 1000;
+    }
+
+    private boolean hasPermissions() {
+        return checkSelfPermission("android.permission.CAMERA") == 0 && checkSelfPermission("android.permission.RECORD_AUDIO") == 0;
+    }
+
+    @Override // android.app.Activity
+    public void onRequestPermissionsResult(int i, java.lang.String[] strArr, int[] iArr) {
+        super.onRequestPermissionsResult(i, strArr, iArr);
+        if (i == REQ_PERMS) {
+            if (hasPermissions()) {
+                openCamera();
+            } else {
+                say("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone.");
+            }
+        }
+    }
+
+    private android.os.Handler bgHandler() {
+        if (this.bgThread == null) {
+            android.os.HandlerThread handlerThread = new android.os.HandlerThread("camera");
+            this.bgThread = handlerThread;
+            handlerThread.start();
+            this.bg = new android.os.Handler(this.bgThread.getLooper());
+        }
+        return this.bg;
+    }
+
+    private int displayDegrees() {
+        switch (getWindowManager().getDefaultDisplay().getRotation()) {
+            case 1:
+                return 90;
+            case 2:
+                return 180;
+            case 3:
+                return 270;
+            default:
+                return 0;
+        }
+    }
+
+    private int frameRotation() {
+        int displayDegrees = displayDegrees();
+        if (this.facing == 1) {
+            return (this.sensorOrientation + displayDegrees) % 360;
+        }
+        return ((this.sensorOrientation - displayDegrees) + 360) % 360;
+    }
+
+    private int recorderOrientationHint() {
+        int displayDegrees = displayDegrees();
+        if (this.facing == 1) {
+            return ((this.sensorOrientation - displayDegrees) + 360) % 360;
+        }
+        return (this.sensorOrientation + displayDegrees) % 360;
+    }
+
+    private int findCameraId(int i) {
+        try {
+            android.hardware.camera2.CameraManager cameraManager = (android.hardware.camera2.CameraManager) getSystemService("camera");
+            int i2 = i == 1 ? 0 : 1;
+            for (java.lang.String str : cameraManager.getCameraIdList()) {
+                java.lang.Integer num = (java.lang.Integer) cameraManager.getCameraCharacteristics(str).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+                if (num != null && num.intValue() == i2) {
+                    return java.lang.Integer.parseInt(str);
+                }
+            }
+            return -1;
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "camera list failed", e);
+            return -1;
+        }
+    }
+
+    private static double ar(android.util.Size size) {
+        return java.lang.Math.max(size.getWidth(), size.getHeight()) / java.lang.Math.max(1, java.lang.Math.min(size.getWidth(), size.getHeight()));
+    }
+
+    private android.util.Size chooseReaderSize(android.hardware.camera2.params.StreamConfigurationMap streamConfigurationMap) {
+        android.util.Size[] outputSizes;
+        android.util.Size size = null;
+        if (streamConfigurationMap != null && (outputSizes = streamConfigurationMap.getOutputSizes(35)) != null) {
+            double d = Double.MAX_VALUE;
+            for (android.util.Size size2 : outputSizes) {
+                int max = java.lang.Math.max(size2.getWidth(), size2.getHeight());
+                int min = java.lang.Math.min(size2.getWidth(), size2.getHeight());
+                if (max <= 1280) {
+                    double abs = java.lang.Math.abs(max - 640) + (java.lang.Math.abs(min - 480) * 2.0d);
+                    if (abs < d) {
+                        size = size2;
+                        d = abs;
+                    }
+                }
+            }
+        }
+        return size != null ? size : new android.util.Size(640, 480);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void openCamera() {
+        int i;
+        if (this.recording) {
+            return;
+        }
+        releaseCamera();
+        if (!hasPermissions() || !this.surfaceReady) {
+            return;
+        }
+        int findCameraId = findCameraId(this.facing);
+        boolean z = false;
+        if (findCameraId < 0) {
+            findCameraId = findCameraId(0);
+        }
+        if (findCameraId < 0) {
+            say("No camera was found on this phone.");
+            return;
+        }
+        this.cameraId = findCameraId;
+        this.cameraIdStr = java.lang.String.valueOf(findCameraId);
+        try {
+            android.hardware.camera2.CameraManager cameraManager = (android.hardware.camera2.CameraManager) getSystemService("camera");
+            this.cameraManager = cameraManager;
+            android.hardware.camera2.CameraCharacteristics cameraCharacteristics = cameraManager.getCameraCharacteristics(this.cameraIdStr);
+            java.lang.Integer num = (java.lang.Integer) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
+            if (num == null || num.intValue() != 0) {
+                i = 0;
+            } else {
+                i = 1;
+            }
+            this.facing = i;
+            java.lang.Integer num2 = (java.lang.Integer) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION);
+            this.sensorOrientation = num2 == null ? 90 : num2.intValue();
+            android.util.Size chooseReaderSize = chooseReaderSize((android.hardware.camera2.params.StreamConfigurationMap) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP));
+            this.previewWidth = chooseReaderSize.getWidth();
+            this.previewHeight = chooseReaderSize.getHeight();
+            int i2 = this.prefs.getInt(this.facing == 1 ? "rot_front" : "rot_back", -1);
+            this.previewRotation = (i2 < 0 || i2 % 90 != 0) ? frameRotation() : i2;
+            if (i2 >= 0 && i2 % 90 == 0) {
+                z = true;
+            }
+            this.rotLocked = z;
+            closeReader();
+            android.media.ImageReader newInstance = android.media.ImageReader.newInstance(this.previewWidth, this.previewHeight, 35, 2);
+            this.reader = newInstance;
+            newInstance.setOnImageAvailableListener(this.imageListener, bgHandler());
+            this.cameraManager.openCamera(this.cameraIdStr, this.deviceCallback, bgHandler());
+        } catch (java.lang.SecurityException e) {
+            say("The camera needs permission. Allow camera and microphone, then try again.");
+        } catch (java.lang.Exception e2) {
+            android.util.Log.w(TAG, "camera open failed", e2);
+            say("The camera could not start. Double tap Switch camera to try again.");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void createSession(boolean z) {
+        this.sessionAttempt = 0;
+        attemptSession(z);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void attemptSession(final boolean z) {
+        android.view.Surface surface;
+        if (this.cameraDevice == null || !this.surfaceReady || this.holder == null) {
+            return;
+        }
+        boolean z2 = true;
+        boolean z3 = this.reader != null;
+        if (z) {
+            int i = this.sessionAttempt;
+            if (i == 1) {
+                z2 = false;
+            } else if (i == 2) {
+                z3 = false;
+            } else if (i >= 3) {
+                return;
+            }
+        }
+        final boolean z2f = z2;
+        try {
+            android.hardware.camera2.CameraCaptureSession cameraCaptureSession = this.session;
+            if (cameraCaptureSession != null) {
+                cameraCaptureSession.close();
+                this.session = null;
+            }
+            this.sessionReady = false;
+            java.util.ArrayList arrayList = new java.util.ArrayList();
+            if (z2) {
+                arrayList.add(this.holder.getSurface());
+            }
+            if (z3) {
+                arrayList.add(this.reader.getSurface());
+            }
+            if (z && (surface = this.recorderSurface) != null) {
+                arrayList.add(surface);
+            }
+            if (arrayList.isEmpty()) {
+                return;
+            }
+            this.cameraDevice.createCaptureSession(arrayList, new android.hardware.camera2.CameraCaptureSession.StateCallback() { // from class: com.instinct.videorecorder.MainActivity.22
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigured(android.hardware.camera2.CameraCaptureSession cameraCaptureSession2) {
+                    com.instinct.videorecorder.MainActivity.this.session = cameraCaptureSession2;
+                    com.instinct.videorecorder.MainActivity.this.sessionReady = true;
+                    com.instinct.videorecorder.MainActivity.this.logEvent("session ready, preview " + z2f + ", recorder " + z);
+                    com.instinct.videorecorder.MainActivity.this.startRepeating(z, z2f);
+                    if (z && com.instinct.videorecorder.MainActivity.this.pendingRecordStart) {
+                        com.instinct.videorecorder.MainActivity.this.startRecorderNow();
+                    }
+                }
+
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigureFailed(android.hardware.camera2.CameraCaptureSession cameraCaptureSession2) {
+                    com.instinct.videorecorder.MainActivity.this.sessionReady = false;
+                    com.instinct.videorecorder.MainActivity.this.logEvent("session failed, attempt " + com.instinct.videorecorder.MainActivity.this.sessionAttempt);
+                    android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "camera session failed, attempt " + com.instinct.videorecorder.MainActivity.this.sessionAttempt);
+                    if (z && com.instinct.videorecorder.MainActivity.this.sessionAttempt < 2) {
+                        com.instinct.videorecorder.MainActivity.access$4808(com.instinct.videorecorder.MainActivity.this);
+                        com.instinct.videorecorder.MainActivity.this.attemptSession(true);
+                    } else if (z && com.instinct.videorecorder.MainActivity.this.pendingRecordStart) {
+                        com.instinct.videorecorder.MainActivity.this.pendingRecordStart = false;
+                        com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.22.1
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                com.instinct.videorecorder.MainActivity.this.safeReleaseRecorder();
+                                com.instinct.videorecorder.MainActivity.this.recorderSurface = null;
+                                com.instinct.videorecorder.MainActivity.this.createSession(false);
+                                com.instinct.videorecorder.MainActivity.this.say("Recording could not start. Double tap Start recording to try again.");
+                            }
+                        });
+                    }
+                }
+            }, bgHandler());
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "session create failed", e);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startRepeating(boolean z, boolean z2) {
+        android.hardware.camera2.CameraDevice cameraDevice;
+        android.view.Surface surface;
+        android.view.SurfaceHolder surfaceHolder;
+        if (this.session == null || (cameraDevice = this.cameraDevice) == null) {
+            return;
+        }
+        try {
+            android.hardware.camera2.CaptureRequest.Builder createCaptureRequest = cameraDevice.createCaptureRequest(z ? 3 : 1);
+            if (z2 && (surfaceHolder = this.holder) != null) {
+                createCaptureRequest.addTarget(surfaceHolder.getSurface());
+            }
+            android.media.ImageReader imageReader = this.reader;
+            if (imageReader != null) {
+                createCaptureRequest.addTarget(imageReader.getSurface());
+            }
+            if (z && (surface = this.recorderSurface) != null) {
+                createCaptureRequest.addTarget(surface);
+            }
+            try {
+                createCaptureRequest.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, 3);
+            } catch (java.lang.Exception e) {
+            }
+            try {
+                createCaptureRequest.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, 1);
+            } catch (java.lang.Exception e2) {
+            }
+            this.session.setRepeatingRequest(createCaptureRequest.build(), null, bgHandler());
+        } catch (java.lang.Exception e3) {
+            android.util.Log.w(TAG, "repeating request failed", e3);
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void applyPreviewMirror() {
+        android.widget.CheckBox checkBox;
+        boolean z = this.facing == 1 && (checkBox = this.mirrorBox) != null && checkBox.isChecked();
+        android.view.SurfaceView surfaceView = this.preview;
+        if (surfaceView != null) {
+            surfaceView.setScaleX(z ? -1.0f : 1.0f);
+        }
+    }
+
+    private void closeReader() {
+        android.media.ImageReader imageReader = this.reader;
+        if (imageReader != null) {
+            try {
+                imageReader.close();
+            } catch (java.lang.RuntimeException e) {
+            }
+            this.reader = null;
+        }
+    }
+
+    private void releaseCamera() {
+        android.hardware.camera2.CameraCaptureSession cameraCaptureSession = this.session;
+        if (cameraCaptureSession != null) {
+            try {
+                cameraCaptureSession.close();
+            } catch (java.lang.RuntimeException e) {
+            }
+            this.session = null;
+        }
+        this.sessionReady = false;
+        android.hardware.camera2.CameraDevice cameraDevice = this.cameraDevice;
+        if (cameraDevice != null) {
+            try {
+                cameraDevice.close();
+            } catch (java.lang.RuntimeException e2) {
+            }
+            this.cameraDevice = null;
+        }
+        closeReader();
+        this.cameraOpen = false;
+        this.lastVerdictText = null;
+        this.prevText = null;
+        updateUi();
+    }
+
+    @Override // android.view.SurfaceHolder.Callback
+    public void surfaceCreated(android.view.SurfaceHolder surfaceHolder) {
+        this.surfaceReady = true;
+        openCamera();
+    }
+
+    @Override // android.view.SurfaceHolder.Callback
+    public void surfaceChanged(android.view.SurfaceHolder surfaceHolder, int i, int i2, int i3) {
+    }
+
+    @Override // android.view.SurfaceHolder.Callback
+    public void surfaceDestroyed(android.view.SurfaceHolder surfaceHolder) {
+        this.surfaceReady = false;
+        releaseCamera();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void handleFrame(byte[] bArr, final int i, final int i2) {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        this.lastFrameMs = uptimeMillis;
+        long[] jArr = this.frameTimes;
+        int i3 = this.frameTimeIdx;
+        jArr[i3 % jArr.length] = uptimeMillis;
+        this.frameTimeIdx = i3 + 1;
+        this.framesTotal++;
+        if (this.detectBusy || this.cameraDevice == null) {
+            return;
+        }
+        long uptimeMillis2 = android.os.SystemClock.uptimeMillis();
+        if (uptimeMillis2 - this.lastDetectAt < 120) {
+            return;
+        }
+        this.lastDetectAt = uptimeMillis2;
+        this.detectBusy = true;
+        final int i4 = this.previewRotation;
+        final byte[] bArr2 = (byte[]) bArr.clone();
+        this.detectPool.execute(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.24
+            @Override // java.lang.Runnable
+            public void run() {
+                long uptimeMillis3 = android.os.SystemClock.uptimeMillis();
+                try {
+                    com.instinct.videorecorder.MainActivity.this.analyseFrame(bArr2, i, i2, i4);
+                } finally {
+                    try {
+                    } finally {
+                    }
+                }
+            }
+        });
+    }
+
+    private com.instinct.videorecorder.HaarFace.Box bestBox(java.util.List<com.instinct.videorecorder.HaarFace.Box> list) {
+        com.instinct.videorecorder.HaarFace.Box box = null;
+        for (com.instinct.videorecorder.HaarFace.Box box2 : list) {
+            if (box == null || box2.w * box2.h > box.w * box.h || (box2.w * box2.h == box.w * box.h && box2.score > box.score)) {
+                box = box2;
+            }
+        }
+        return box;
+    }
+
+    private static double[] frameFractions(com.instinct.videorecorder.HaarFace.Box box, int i, int i2, int i3, int i4, int i5, int i6, int i7) {
+        double max = i2 / java.lang.Math.max(1, i4);
+        double max2 = i3 / java.lang.Math.max(1, i5);
+        double d = i6;
+        double d2 = i7;
+        return new double[]{(i + (box.x * max)) / d, (box.y * max2) / d2, (box.w * max) / d, (box.h * max2) / d2};
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    /* JADX WARN: Removed duplicated region for block: B:127:0x0301 A[SYNTHETIC] */
+    /* JADX WARN: Removed duplicated region for block: B:77:0x0296 A[SYNTHETIC] */
+    /*
+        Code decompiled incorrectly, please refer to instructions dump.
+    */
+    public void analyseFrame(byte[] bArr, int i, int i2, int i3) {
+        long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        this.frameSeq++;
+        long t0 = android.os.SystemClock.uptimeMillis();
+        java.util.List<com.instinct.videorecorder.Tracker.Det> dets = null;
+        int[] bright = null;
+        int bw = 0;
+        int bh = 0;
+        com.instinct.videorecorder.MpFace mpFace = this.mp;
+        if (mpFace != null && mpFace.ready && !this.mpBroken) {
+            try {
+                dets = mpFace.detect(bArr, i, i2, i3);
+                this.detectorUsed = "advanced";
+                bright = mpFace.lastGray;
+                bw = mpFace.lastW;
+                bh = mpFace.lastH;
+            } catch (java.lang.Throwable th) {
+                this.mpBroken = true;
+                this.logEvent("advanced detector failed, falling back: " + th);
+                android.util.Log.w(TAG, "advanced detector failed", th);
+                dets = null;
+            }
+        }
+        if (dets == null) {
+            com.instinct.videorecorder.HaarFace haarFace = this.haar;
+            if (haarFace == null) {
+                this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
+                return;
+            }
+            this.detectorUsed = "fallback";
+            int[] dims = new int[2];
+            int[] gray = com.instinct.videorecorder.FrameGray.nv21ToGray(bArr, i, i2, i3, java.lang.Math.max(i, i2), dims);
+            bw = dims[0];
+            bh = dims[1];
+            bright = gray;
+            dets = new java.util.ArrayList<com.instinct.videorecorder.Tracker.Det>();
+            if (bw > 0 && bh > 0) {
+                java.util.List<com.instinct.videorecorder.HaarFace.Box> found = haarFace.detect(gray, bw, bh, 40);
+                for (com.instinct.videorecorder.HaarFace.Box box : found) {
+                    com.instinct.videorecorder.Tracker.Det det = new com.instinct.videorecorder.Tracker.Det();
+                    det.x = box.x / ((double) bw);
+                    det.y = box.y / ((double) bh);
+                    det.w = box.w / ((double) bw);
+                    det.h = box.h / ((double) bh);
+                    det.score = box.score;
+                    dets.add(det);
+                }
+            }
+        }
+        this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
+        this.lastLuma = bright != null ? meanLuma(bright) : 0;
+        com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis);
+        this.lastMovePx = state.movedPx;
+        if (state.movedPx > 0.0d) {
+            this.sumMovePx += state.movedPx;
+            this.moveCount++;
+        }
+        boolean has = state.locked && state.w > 0.0d && state.missingMs < 400;
+        double bx = has ? state.x : 0.0d;
+        double by = has ? state.y : 0.0d;
+        double bwd = has ? state.w : 0.0d;
+        double bhd = has ? state.h : 0.0d;
+        if (has) {
+            this.lastBestW = bwd;
+            this.lastBestCx = bx + (bwd / 2.0d);
+            this.lastBestCy = by + (bhd / 2.0d);
+            this.lastFaceAt = uptimeMillis;
+            this.lastFacePxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
+        }
+        int centreLuma = bright != null ? centreLuma(bright, bw, bh) : 0;
+        int boxLuma = (bright == null || !has) ? -1 : meanLumaRect(bright, bw, bh, bx, by, bwd, bhd);
+        if (boxLuma >= 0) {
+            if (boxLuma < 35) {
+                this.darkState = true;
+            } else if (boxLuma > 48) {
+                this.darkState = false;
+            }
+        } else if (centreLuma < 30) {
+            this.darkState = true;
+        } else if (centreLuma > 45) {
+            this.darkState = false;
+        }
+        java.lang.String[] guide;
+        if (this.haar == null && this.mp == null) {
+            guide = new java.lang.String[]{"starting", "Getting the camera ready. One moment."};
+        } else if (!has) {
+            if (this.darkState) {
+                guide = new java.lang.String[]{"dark", "It is too dark to see your face. Move to a brighter place, or turn on a light."};
+            } else {
+                guide = new java.lang.String[]{"none", "No face in view. Point the camera at your face, and check that the light is on your face."};
+            }
+        } else {
+            guide = com.instinct.videorecorder.Guide.analyse(bx, by, bwd, bhd, this.mirrorBox.isChecked(), this.darkState);
+        }
+        final java.lang.String key = guide[0];
+        final java.lang.String text = guide[1];
+        final boolean changed = true ^ key.equals(this.lastVerdictKey);
+        this.lastVerdictKey = key;
+        this.lastVerdictText = text;
+        this.lastVerdictAt = uptimeMillis;
+        this.snap = new com.instinct.videorecorder.MainActivity.Snap(dets == null ? 0 : dets.size(), key, text, bwd, bx + (bwd / 2.0d), by + (bhd / 2.0d), this.lastLuma, i3, this.searchMode);
+        runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.25
+            @Override // java.lang.Runnable
+            public void run() {
+                if (changed) {
+                    com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
+                    com.instinct.videorecorder.MainActivity.this.noteGuideChange();
+                }
+                com.instinct.videorecorder.MainActivity.this.guide(key, text);
+            }
+        });
+    }
+
+    private static int meanLumaRect(int[] iArr, int i, int i2, double d, double d2, double d3, double d4) {
+        if (i <= 0 || i2 <= 0 || d3 <= 0.0d || d4 <= 0.0d) {
+            return -1;
+        }
+        int max = java.lang.Math.max(0, (int) (d * i));
+        int max2 = java.lang.Math.min(i, (int) ((d + d3) * i));
+        int max3 = java.lang.Math.max(0, (int) (d2 * i2));
+        int min = java.lang.Math.min(i2, (int) ((d2 + d4) * i2));
+        long j = 0;
+        int i3 = 0;
+        for (int i4 = max3; i4 < min; i4++) {
+            int i5 = i4 * i;
+            for (int i6 = max; i6 < max2; i6++) {
+                j += iArr[i5 + i6];
+                i3++;
+            }
+        }
+        return i3 > 0 ? (int) (j / i3) : -1;
+    }
+
+    private static int centreLuma(int[] iArr, int i, int i2) {
+        if (i <= 0 || i2 <= 0) {
+            return 0;
+        }
+        int i3 = i / 4;
+        int i4 = i - i3;
+        int i5 = i2 / 6;
+        int i6 = i2 - i5;
+        long j = 0;
+        int i7 = 0;
+        while (i5 < i6) {
+            int i8 = i5 * i;
+            for (int i9 = i3; i9 < i4; i9++) {
+                j += iArr[i8 + i9];
+                i7++;
+            }
+            i5++;
+        }
+        if (i7 > 0) {
+            return (int) (j / i7);
+        }
+        return 0;
+    }
+
+    private static int meanLuma(int[] iArr) {
+        if (iArr.length == 0) {
+            return 0;
+        }
+        long j = 0;
+        for (int i : iArr) {
+            j += i;
+        }
+        return (int) (j / iArr.length);
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public java.lang.String qualityName(int i) {
+        if (i == 1) {
+            return "Medium, 720p";
+        }
+        if (i == 2) {
+            return "Low, 480p";
+        }
+        return "High, 1080p";
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public android.media.CamcorderProfile pickProfile() {
+        int[] iArr;
+        int i = this.qualitySel;
+        if (i == 1) {
+            iArr = new int[]{5, 1};
+        } else if (i == 2) {
+            iArr = new int[]{4, 0};
+        } else {
+            iArr = new int[]{6, 1};
+        }
+        for (int i2 : iArr) {
+            if (android.media.CamcorderProfile.hasProfile(this.cameraId, i2)) {
+                return android.media.CamcorderProfile.get(this.cameraId, i2);
+            }
+        }
+        return android.media.CamcorderProfile.get(this.cameraId, 0);
+    }
+
+    private java.io.File newMovieFile() {
+        java.io.File externalFilesDir = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
+        if (externalFilesDir == null) {
+            externalFilesDir = getFilesDir();
+        }
+        if (!externalFilesDir.exists()) {
+            externalFilesDir.mkdirs();
+        }
+        return new java.io.File(externalFilesDir, "video-" + new java.text.SimpleDateFormat("yyyy-MM-dd-HHmmss", java.util.Locale.US).format(new java.util.Date()) + ".mp4");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startRecording() {
+        if (this.recording || this.cameraDevice == null || !this.sessionReady) {
+            if (this.cameraDevice == null) {
+                say("The camera is not on yet.");
+                return;
+            }
+            return;
+        }
+        this.currentFile = newMovieFile();
+        this.savedUri = null;
+        android.media.CamcorderProfile pickProfile = pickProfile();
+        this.recorder = new android.media.MediaRecorder();
+        try {
+            boolean isChecked = this.soundBox.isChecked();
+            if (isChecked) {
+                this.recorder.setAudioSource(1);
+            }
+            this.recorder.setVideoSource(2);
+            this.recorder.setProfile(pickProfile);
+            if (isChecked) {
+                this.recorder.setAudioSamplingRate(48000);
+                this.recorder.setAudioEncodingBitRate(192000);
+            }
+            this.recorder.setOutputFile(this.currentFile.getAbsolutePath());
+            this.recorder.setOrientationHint(recorderOrientationHint());
+            this.recorder.prepare();
+            this.recorderSurface = this.recorder.getSurface();
+            this.pendingRecordStart = true;
+            createSession(true);
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "record start failed", e);
+            this.pendingRecordStart = false;
+            safeReleaseRecorder();
+            this.recorderSurface = null;
+            say("Recording could not start. Double tap Start recording to try again.");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void startRecorderNow() {
+        try {
+            this.recorder.start();
+            logEvent("recorder started");
+            this.pendingRecordStart = false;
+            this.recording = true;
+            this.paused = false;
+            runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity.this.updateUi();
+                    com.instinct.videorecorder.MainActivity.this.say("Recording.");
+                }
+            });
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "recorder start failed", e);
+            this.pendingRecordStart = false;
+            runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.27
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity.this.safeReleaseRecorder();
+                    com.instinct.videorecorder.MainActivity.this.recorderSurface = null;
+                    com.instinct.videorecorder.MainActivity.this.createSession(false);
+                    com.instinct.videorecorder.MainActivity.this.say("Recording could not start. Double tap Start recording to try again.");
+                }
+            });
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void pauseOrResume() {
+        android.media.MediaRecorder mediaRecorder;
+        if (!this.recording || (mediaRecorder = this.recorder) == null) {
+            return;
+        }
+        try {
+            if (!this.paused) {
+                mediaRecorder.pause();
+                this.paused = true;
+                say("Paused.");
+            } else {
+                mediaRecorder.resume();
+                this.paused = false;
+                say("Recording.");
+            }
+            updateUi();
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "pause failed", e);
+            say("Pause is not supported on this phone.");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void stopRecording() {
+        boolean z;
+        java.io.File file;
+        if (!this.recording) {
+            return;
+        }
+        try {
+            if (this.paused) {
+                this.recorder.resume();
+                this.paused = false;
+            }
+            this.recorder.stop();
+            z = true;
+        } catch (java.lang.RuntimeException e) {
+            android.util.Log.w(TAG, "stop failed", e);
+            z = false;
+        }
+        safeReleaseRecorder();
+        logEvent("recorder stopped");
+        this.recording = false;
+        this.paused = false;
+        this.recorderSurface = null;
+        createSession(false);
+        if (!z || (file = this.currentFile) == null || !file.exists() || this.currentFile.length() < 1000) {
+            java.io.File file2 = this.currentFile;
+            if (file2 != null) {
+                file2.delete();
+            }
+            this.currentFile = null;
+            updateUi();
+            say("Nothing was recorded. Double tap Start recording to try again.");
+            return;
+        }
+        showResult();
+        say("Recording saved in the app. Choose Save video to phone, or Share video.");
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void safeReleaseRecorder() {
+        android.media.MediaRecorder mediaRecorder = this.recorder;
+        if (mediaRecorder != null) {
+            try {
+                mediaRecorder.reset();
+            } catch (java.lang.RuntimeException e) {
+            }
+            try {
+                this.recorder.release();
+            } catch (java.lang.RuntimeException e2) {
+            }
+            this.recorder = null;
+        }
+    }
+
+    private void showResult() {
+        if (this.currentFile == null) {
+            return;
+        }
+        this.inResult = true;
+        this.recordPanel.setVisibility(8);
+        this.resultPanel.setVisibility(0);
+        moveReportButton(true);
+        try {
+            this.player.setVideoPath(this.currentFile.getAbsolutePath());
+            this.player.seekTo(1);
+        } catch (java.lang.Exception e) {
+        }
+        updateUi();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void showRecordPanel() {
+        this.inResult = false;
+        this.resultPanel.setVisibility(8);
+        this.recordPanel.setVisibility(0);
+        moveReportButton(false);
+        try {
+            this.player.stopPlayback();
+        } catch (java.lang.Exception e) {
+        }
+        updateUi();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public android.net.Uri saveToGallery() {
+        java.io.File file = this.currentFile;
+        if (file == null || !file.exists()) {
+            say("There is no video to save.");
+            return null;
+        }
+        if (this.savedUri != null) {
+            say("The video is already saved in Movies, Video Recorder.");
+            return this.savedUri;
+        }
+        java.lang.String name = this.currentFile.getName();
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues contentValues = new android.content.ContentValues();
+                contentValues.put("_display_name", name);
+                contentValues.put("mime_type", "video/mp4");
+                contentValues.put("relative_path", android.os.Environment.DIRECTORY_MOVIES + "/Video Recorder");
+                contentValues.put("is_pending", (java.lang.Integer) 1);
+                android.net.Uri insert = getContentResolver().insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues);
+                if (insert == null) {
+                    say("The video could not be saved.");
+                    return null;
+                }
+                copy(new java.io.FileInputStream(this.currentFile), getContentResolver().openOutputStream(insert));
+                android.content.ContentValues contentValues2 = new android.content.ContentValues();
+                contentValues2.put("is_pending", (java.lang.Integer) 0);
+                getContentResolver().update(insert, contentValues2, null, null);
+                this.savedUri = insert;
+            } else {
+                java.io.File file2 = new java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_MOVIES), "Video Recorder");
+                if (!file2.exists()) {
+                    file2.mkdirs();
+                }
+                java.io.File file3 = new java.io.File(file2, name);
+                copy(new java.io.FileInputStream(this.currentFile), new java.io.FileOutputStream(file3));
+                android.content.ContentValues contentValues3 = new android.content.ContentValues();
+                contentValues3.put("_data", file3.getAbsolutePath());
+                contentValues3.put("mime_type", "video/mp4");
+                contentValues3.put("title", name);
+                this.savedUri = getContentResolver().insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues3);
+            }
+            say("Saved. The video is in Movies, Video Recorder.");
+            return this.savedUri;
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "save failed", e);
+            say("The video could not be saved.");
+            return null;
+        }
+    }
+
+    private void copy(java.io.InputStream inputStream, java.io.OutputStream outputStream) throws java.lang.Exception {
+        try {
+            byte[] bArr = new byte[65536];
+            while (true) {
+                int read = inputStream.read(bArr);
+                if (read <= 0) {
+                    break;
+                } else {
+                    outputStream.write(bArr, 0, read);
+                }
+            }
+            outputStream.flush();
+            try {
+                inputStream.close();
+            } catch (java.lang.Exception e) {
+            }
+            try {
+                outputStream.close();
+            } catch (java.lang.Exception e2) {
+            }
+        } finally {
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void shareVideo() {
+        if (this.savedUri == null && saveToGallery() == null) {
+            return;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+            intent.setType("video/mp4");
+            intent.putExtra("android.intent.extra.STREAM", this.savedUri);
+            intent.addFlags(1);
+            startActivity(android.content.Intent.createChooser(intent, "Share video"));
+            say("Choose where to share the video.");
+        } catch (java.lang.Exception e) {
+            android.util.Log.w(TAG, "share failed", e);
+            say("Sharing did not open.");
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void updateUi() {
+        android.widget.Button button = this.btnStart;
+        if (button == null) {
+            return;
+        }
+        button.setEnabled(this.cameraOpen && !this.recording);
+        this.btnFlip.setEnabled(!this.recording);
+        this.btnFlip.setText(this.facing == 1 ? "Switch to back camera" : "Switch to front camera");
+        this.btnPause.setEnabled(this.recording);
+        this.btnPause.setText(this.paused ? "Resume recording" : "Pause recording");
+        this.btnStop.setEnabled(this.recording);
+        this.btnWhere.setEnabled(true);
+        android.widget.Button button2 = this.btnDiagnose;
+        if (button2 != null) {
+            button2.setEnabled(true);
+        }
+        this.quality.setEnabled(!this.recording);
+        this.repeatSpinner.setEnabled(!this.recording);
+        this.soundBox.setEnabled(!this.recording);
+        this.mirrorBox.setEnabled(!this.recording);
+    }
+
+    @Override // android.app.Activity
+    protected void onPause() {
+        super.onPause();
+        if (this.recording) {
+            stopRecording();
+        }
+        releaseCamera();
+    }
+
+    @Override // android.app.Activity
+    protected void onResume() {
+        super.onResume();
+        if (this.surfaceReady && !this.cameraOpen) {
+            openCamera();
+        }
+    }
+
+    @Override // android.app.Activity
+    protected void onDestroy() {
+        super.onDestroy();
+        this.ui.removeCallbacks(this.repeatTick);
+        android.os.HandlerThread handlerThread = this.bgThread;
+        if (handlerThread != null) {
+            handlerThread.quitSafely();
+            this.bgThread = null;
+        }
+        this.detectPool.shutdownNow();
+        android.speech.tts.TextToSpeech textToSpeech = this.tts;
+        if (textToSpeech != null) {
+            textToSpeech.stop();
+            this.tts.shutdown();
+        }
+    }
+}
