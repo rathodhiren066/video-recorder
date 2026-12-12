@@ -199,7 +199,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.logEvent("picture frames stalled during recording");
                 com.instinct.videorecorder.MainActivity.this.say("Recording. The camera has stopped sending pictures, so guidance is paused.");
             }
-            if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis >= com.instinct.videorecorder.MainActivity.this.quietUntil && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
+            if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
                 com.instinct.videorecorder.MainActivity.access$3208(com.instinct.videorecorder.MainActivity.this);
                 com.instinct.videorecorder.MainActivity.this.maybeRepeat();
             }
@@ -885,6 +885,27 @@ public class MainActivity extends android.app.Activity implements android.view.S
         say("Following your saved spot for 30 seconds." + extra);
     }
 
+    /**
+     * Speaks a line that must wait its turn behind the guidance: the status sentence, the
+     * walk back to a saved spot, the second-face warning, the camera report. Guidance is
+     * never interrupted or replaced by any of these.
+     */
+    private void sayQueued(java.lang.String str) {
+        if (str == null) {
+            return;
+        }
+        this.status.setText(str);
+        this.lastSayAt = android.os.SystemClock.uptimeMillis();
+        this.utterSeq++;
+        java.lang.String id = "vr" + this.utterSeq;
+        android.speech.tts.TextToSpeech engine = this.tts;
+        if (!this.talkBackOn && this.ttsReady && engine != null) {
+            engine.speak(str, 1, null, id);
+        } else {
+            this.status.announceForAccessibility(str);
+        }
+    }
+
     /* JADX INFO: Access modifiers changed from: private */
     public void say(java.lang.String str) {
         android.speech.tts.TextToSpeech textToSpeech;
@@ -1212,17 +1233,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append("Guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds. ");
             sb.append(this.recording ? "Recording now. " : "");
             sb.append("Guidance: ").append(this.lastVerdictText == null ? "none yet." : this.lastVerdictText);
-            say(sb.toString());
+            sayQueued(sb.toString());
         } catch (java.lang.Throwable th) {
-            say("The camera report could not be read.");
+            sayQueued("The camera report could not be read.");
         }
     }
 
     public void guide(java.lang.String str, java.lang.String str2) {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
-        if (uptimeMillis < this.quietUntil) {
-            return;
-        }
         if (str.equals(this.spokenKey)) {
             this.pendingKey = str;
             this.pendingSince = uptimeMillis;
@@ -1246,9 +1264,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.centredAnnounced++;
             this.playCentredTone();
         }
-        if (this.spotCoaching) {
-            return;
-        }
         speak(str2, true);
     }
 
@@ -1258,7 +1273,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now < this.quietUntil || this.spotCoaching) {
+        if (now < this.quietUntil) {
             return;
         }
         java.lang.String key = this.lastVerdictKey;
@@ -1274,7 +1289,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.summaryKey = key;
         this.summaryAt = now;
         this.lastSummary = this.settleSummary();
-        this.speak(this.lastSummary, true);
+        this.sayQueued(this.lastSummary);
     }
 
     private void speak(java.lang.String str, boolean z) {
@@ -1317,7 +1332,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (!this.cameraOpen || this.inResult || this.lastVerdictText == null) {
             return;
         }
-        if (uptimeMillis - this.lastVerdictAt > 1500 || uptimeMillis < this.quietUntil) {
+        if (uptimeMillis - this.lastVerdictAt > 1500) {
             return;
         }
         if (this.repeatIndex != 0 && uptimeMillis - this.lastSpeakAt < repeatMs()) {
@@ -2092,14 +2107,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
+                com.instinct.videorecorder.MainActivity.this.guide(key, text);
                 if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
                     com.instinct.videorecorder.MainActivity.this.pendingSpotSay = false;
-                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.pendingSpotText);
+                    com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.MainActivity.this.pendingSpotText);
                 } else if (com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay) {
                     com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay = false;
-                    com.instinct.videorecorder.MainActivity.this.say("Someone else is in the frame.");
+                    com.instinct.videorecorder.MainActivity.this.sayQueued("Someone else is in the frame.");
                 }
-                com.instinct.videorecorder.MainActivity.this.guide(key, text);
             }
         });
         synchronized (this.analyseRecent) {
