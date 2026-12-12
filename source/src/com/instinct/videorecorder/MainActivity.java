@@ -28,6 +28,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.hardware.camera2.CameraManager cameraManager;
     private boolean cameraOpen;
     private java.io.File currentFile;
+    private long recStartedAt;
     private byte[] detectBuffer;
     private volatile boolean detectBusy;
     private long framesTotal;
@@ -103,6 +104,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private final long[] meshRecent = new long[20];
     private int meshRecentIdx;
     private final long[] analyseTimes = new long[64];
+    private final long[] analyseRecent = new long[20];
+    private int analyseRecentIdx;
     private int analyseIdx;
     private double focalMm;
     private double sensorWmm;
@@ -362,6 +365,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     long uptimeMillis = android.os.SystemClock.uptimeMillis();
                     final com.instinct.videorecorder.HaarFace loadFromAssets = com.instinct.videorecorder.HaarFace.loadFromAssets(com.instinct.videorecorder.MainActivity.this.getAssets(), "haarcascade_frontalface_default.xml");
                     com.instinct.videorecorder.MainActivity.this.cascadeParseMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+                    com.instinct.videorecorder.MainActivity.this.logEvent("backup face cascade loaded in " + com.instinct.videorecorder.MainActivity.this.cascadeParseMs + " ms at startup");
                     com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.2.1
                         @Override // java.lang.Runnable
                         public void run() {
@@ -480,7 +484,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append(", system engine ").append(systemVoiceEngine == null ? "unset" : systemVoiceEngine);
         }
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
-        sb.append(", lines asked ").append(this.utterSeq).append(", started ").append(this.utterStarted);
+        sb.append(", lines handed to speech ").append(this.utterSeq);
+        if (this.ttsReady) {
+            sb.append(", started ").append(this.utterStarted);
+        }
         return sb.toString();
     }
 
@@ -878,17 +885,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append("Detector picture size: ").append(this.previewWidth).append("x").append(this.previewHeight).append("\n");
         android.media.CamcorderProfile pickProfile = pickProfile();
-        sb.append("Recording: ").append(pickProfile.videoFrameWidth).append("x").append(pickProfile.videoFrameHeight).append(" at ").append(pickProfile.videoFrameRate).append(" fps, ").append(pickProfile.videoBitRate / 1000).append(" kbps, quality setting ").append(qualityName(this.qualitySel)).append(", sound ").append(this.soundBox.isChecked() ? "on" : "off").append("\n");
+        if (this.recording && this.currentFile != null) {
+            sb.append("Recording now: ").append(secs(ageMs(uptimeMillis, this.recStartedAt))).append(" s so far, file ").append(java.lang.Math.round(this.currentFile.length() / 104857.6d) / 10.0d).append(" MB, ").append(this.paused ? "paused" : "running").append("\n");
+        } else {
+            sb.append("Recording setting, not recording now: ");
+        }
+        sb.append("  ").append(pickProfile.videoFrameWidth).append("x").append(pickProfile.videoFrameHeight).append(" at ").append(pickProfile.videoFrameRate).append(" fps, ").append(pickProfile.videoBitRate / 1000).append(" kbps, quality setting ").append(qualityName(this.qualitySel)).append(", sound ").append(this.soundBox.isChecked() ? "on" : "off").append("\n");
         int i = 0;
         for (long j : this.frameTimes) {
             if (j > 0 && uptimeMillis - j <= 3000) {
                 i++;
             }
         }
-        sb.append("Picture frames: total ").append(this.framesTotal).append(", last 3 seconds ").append(i).append(", last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
+        sb.append("Camera: ").append(java.lang.Math.round((i / 3.0d) * 10.0d) / 10.0d).append(" frames a second now, ").append(this.framesTotal).append(" since the camera opened, last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
         sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
-        sb.append("Rotation: chosen ").append(this.previewRotation).append(", last used ").append(this.lastRotUsed).append(", saved front ").append(this.prefs.getInt("rot_front", -1)).append(", saved back ").append(this.prefs.getInt("rot_back", -1)).append("\n");
+        int savedFront = this.prefs.getInt("rot_front", -1);
+        int savedBack = this.prefs.getInt("rot_back", -1);
+        sb.append("Rotation: chosen ").append(this.previewRotation).append(", last used ").append(this.lastRotUsed).append(", saved front ").append(savedFront < 0 ? "not saved yet" : java.lang.String.valueOf(savedFront)).append(", saved back ").append(savedBack < 0 ? "not saved yet" : java.lang.String.valueOf(savedBack)).append("\n");
         com.instinct.videorecorder.MainActivity.Snap snap = this.snap;
         java.lang.StringBuilder append = sb.append("Search: ");
         if (snap == null) {
@@ -898,17 +912,27 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             str = snap.searchMode == 2 ? "medium" : snap.searchMode == 3 ? "waiting for the next full sweep" : "full";
         }
-        append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? ageMs(uptimeMillis, this.lastFaceAt) + " ms ago" : "never").append("\n");
-        sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
+        append.append(str).append(", face box ").append(this.lastFacePxW).append(" px wide, ");
+        if (this.lastFaceAt == 0) {
+            append.append("no face seen yet");
+        } else {
+            long faceAge = ageMs(uptimeMillis, this.lastFaceAt);
+            append.append("face seen ").append(secs(faceAge)).append(" s ago");
+            if (faceAge > 150 && this.tracker.isLocked()) {
+                append.append(" (no fresh detection, tracker holding the last position)");
+            }
+        }
+        append.append("\n");
+        sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append(" since the camera opened").append(", held this face for ").append(this.tracker.lockedForMs(uptimeMillis) < 0 ? "no face yet" : secs(this.tracker.lockedForMs(uptimeMillis)) + " s").append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
-        sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", said ").append(this.summaryAt == 0 ? "never" : ageMs(uptimeMillis, this.summaryAt) + " ms ago").append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
+        sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", said ").append(this.summaryAt == 0 ? "never" : secs(ageMs(uptimeMillis, this.summaryAt)) + " s ago").append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
                 .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxY)).append(" px) from the target line")
-                .append(", state ").append(this.lastVerdictKey).append(" (").append(com.instinct.videorecorder.Guide.stateName(this.lastVerdictKey)).append(")")
-                .append(", spoken state ").append(this.spokenKey).append(" (").append(com.instinct.videorecorder.Guide.stateName(this.spokenKey)).append(")")
+                .append(", state now ").append(com.instinct.videorecorder.Talk.stateWords(this.lastVerdictKey))
+                .append(", state last spoken ").append(com.instinct.videorecorder.Talk.stateWords(this.spokenKey))
                 .append(", entered centre ").append(this.centredEntries).append(" times")
                 .append(", announced ").append(this.centredAnnounced).append(" times")
                 .append(", tone played ").append(this.centredTones).append(" times")
@@ -928,11 +952,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", chin ratio ").append(java.lang.Math.round(meshReport.pitchRatio * 100.0d) / 100.0d)
                     .append(", eye spacing ").append(java.lang.Math.round(meshReport.eyeDistance * 1000.0d) / 10.0d).append("% of width")
                     .append(", distance about ").append(java.lang.Math.round(meshReport.distanceCm)).append(" cm")
-                    .append(", smile ").append(java.lang.Math.round(meshReport.smile * 100.0d) / 100.0d)
-                    .append(", eyes open ").append(java.lang.Math.round(meshReport.eyesOpen * 100.0d) / 100.0d)
-                    .append(", ").append(this.meshMs).append(" ms")
-                    .append(", average ").append(this.meshAverage() < 0 ? "unknown" : this.meshAverage() + " ms").append(" and worst ").append(this.meshWorst() < 0 ? "unknown" : this.meshWorst() + " ms").append(" over the last ").append(this.meshRecentCount()).append(" calls, every third frame")
-                    .append(", pose matrix ").append(meshReport.matrix == null ? "none" : java.lang.Math.round(meshReport.matrix[0] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[1] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[2] * 100.0d) / 100.0d);
+                    .append(", last call ").append(this.meshMs).append(" ms")
+                    .append(", average ").append(this.meshAverage() < 0 ? "unknown" : this.meshAverage() + " ms").append(" and worst ").append(this.meshWorst() < 0 ? "unknown" : this.meshWorst() + " ms").append(" over the last ").append(this.meshRecentCount()).append(" calls, every third frame");
         }
         sb.append("\n");
         com.instinct.videorecorder.MpSeg.Reading segReport = this.lastSeg;
@@ -951,19 +972,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", face light ").append(segReport.personLuma)
                     .append(", background light ").append(segReport.backgroundLuma)
                     .append(", backlit ").append(segReport.backlit ? "yes" : "no")
-                    .append(", ").append(this.segMs).append(" ms")
-                    .append(", runs ").append(this.segRuns);
+                    .append(", last call ").append(this.segMs).append(" ms")
+                    .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
-        sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", analyses ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" a second").append("\n");
+        sb.append("Detector: ").append(detectorLine()).append(", detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
         if (snap != null) {
-            sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
+            sb.append("Last analysed frame: ").append(this.lastVerdictAt == 0 ? "none yet" : secs(ageMs(uptimeMillis, this.lastVerdictAt)) + " s ago").append(", brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
             if (snap.boxes > 0) {
                 sb.append(", biggest ").append(java.lang.Math.round(snap.w * 100.0d)).append("% wide at ").append(java.lang.Math.round(snap.cx * 100.0d)).append("% across, ").append(java.lang.Math.round(snap.cy * 100.0d)).append("% down");
             }
             sb.append(", that frame said: ").append(snap.text);
         } else {
-            sb.append("Last frame: none analysed yet");
+            sb.append("Last analysed frame: none yet");
         }
         sb.append("\n");
         java.lang.StringBuilder append2 = sb.append("State: camera ").append(this.cameraOpen ? "open" : "closed").append(", session ").append(this.sessionReady ? "ready" : "not ready").append(", recording ");
@@ -973,7 +994,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             str3 = "paused";
         }
         append2.append(str3).append("\n");
-        sb.append("Last spoken guidance: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
+        sb.append("Guidance for the current state: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
         sb.append("Recent events:\n");
         java.util.Iterator<java.lang.String> it = this.eventLog.iterator();
         while (it.hasNext()) {
@@ -1026,6 +1047,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             return count / 3.0d;
         }
+    }
+
+    private long analyseAverage() {
+        synchronized (this.analyseRecent) {
+            int n = java.lang.Math.min(this.analyseRecentIdx, this.analyseRecent.length);
+            if (n <= 0) {
+                return -1;
+            }
+            long sum = 0;
+            for (int i = 0; i < n; i++) {
+                sum += this.analyseRecent[i];
+            }
+            return sum / n;
+        }
+    }
+
+    private static double secs(long ms) {
+        return java.lang.Math.round(ms / 100.0d) / 10.0d;
     }
 
     private int meshRecentCount() {
@@ -1254,7 +1293,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             str = "MediaPipe " + mpFace.status + ", using Haar fallback";
         }
         if (mpFace != null && mpFace.ready) {
-            str = str + ", inference " + mpFace.lastMs + " ms";
+            str = str + ", last inference " + mpFace.lastMs + " ms";
         }
         return str + ", used last frame: " + this.detectorUsed;
     }
@@ -1931,6 +1970,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
             }
         });
+        synchronized (this.analyseRecent) {
+            this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+            this.analyseRecentIdx++;
+        }
     }
 
     private static int meanLumaRect(int[] iArr, int i, int i2, double d, double d2, double d3, double d4) {
@@ -2075,6 +2118,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             logEvent("recorder started");
             this.pendingRecordStart = false;
             this.recording = true;
+            this.recStartedAt = android.os.SystemClock.uptimeMillis();
             this.paused = false;
             runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
                 @Override // java.lang.Runnable
@@ -2142,6 +2186,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         safeReleaseRecorder();
         logEvent("recorder stopped");
         this.recording = false;
+        this.recStartedAt = 0;
         this.paused = false;
         this.recorderSurface = null;
         createSession(false);

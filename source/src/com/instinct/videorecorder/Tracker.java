@@ -46,6 +46,7 @@ public final class Tracker {
     private long lastAt;
     private long lastSeenAt;
     private int switches;
+    private long lockAt;
     private double lastCx;
     private double lastCy;
 
@@ -57,6 +58,14 @@ public final class Tracker {
 
     public synchronized int switches() {
         return switches;
+    }
+
+    /** How long the face being followed now has been held, in milliseconds. */
+    public synchronized long lockedForMs(long now) {
+        if (!have || lockAt == 0) {
+            return -1L;
+        }
+        return now - lockAt;
     }
 
     public synchronized boolean isLocked() {
@@ -89,6 +98,7 @@ public final class Tracker {
             vy = 0;
             have = true;
             lastSeenAt = now;
+            lockAt = now;
             lastCx = cx;
             lastCy = cy;
         } else {
@@ -155,6 +165,7 @@ public final class Tracker {
                     vx = 0;
                     vy = 0;
                     switches++;
+                    lockAt = now;
                     lastSeenAt = now;
                 } else {
                     cx = px;

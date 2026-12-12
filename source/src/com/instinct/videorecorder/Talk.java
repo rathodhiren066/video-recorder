@@ -189,4 +189,81 @@ public final class Talk {
         }
         return "";
     }
+
+    /**
+     * The state key in words for the report, describing what is actually true rather than what
+     * he is being told to do. The key holds the advice, so "chin=up" means his chin is down.
+     */
+    public static String stateWords(String key) {
+        if (key == null || key.length() == 0) {
+            return "unknown";
+        }
+        if (key.equals("none")) {
+            return "no face in view";
+        }
+        if (key.equals("dark")) {
+            return "too dark to see";
+        }
+        if (key.equals("starting")) {
+            return "starting up";
+        }
+        StringBuilder sb = new StringBuilder();
+        String h = token(key, "h=");
+        String v = token(key, "v=");
+        String s = token(key, "s=");
+        String e = token(key, "e=");
+        String chin = token(key, "chin=");
+        String yaw = token(key, "yaw=");
+        String tilt = token(key, "tilt=");
+        String dist = token(key, "dist=");
+        String backlit = token(key, "backlit=");
+        String hw = horizontalWords(h);
+        String vw = verticalWords(v);
+        if (hw.length() == 0 && vw.length() == 0) {
+            sb.append("across and up and down centred");
+        } else {
+            if (hw.length() > 0) {
+                sb.append(hw);
+            }
+            if (vw.length() > 0) {
+                if (hw.length() > 0) {
+                    sb.append(", ");
+                }
+                sb.append(vw);
+            }
+        }
+        if (e.length() > 0) {
+            sb.append(", cut off at the ").append(e).append(" edge");
+        }
+        if (s.indexOf("closer") >= 0) {
+            sb.append(", face box too small");
+        } else if (s.length() > 0) {
+            sb.append(", face box too big");
+        }
+        if (dist.equals("far")) {
+            sb.append(", too far away");
+        } else if (dist.equals("near")) {
+            sb.append(", too close");
+        }
+        if (chin.equals("up")) {
+            sb.append(", chin down (told to raise it)");
+        } else if (chin.equals("down")) {
+            sb.append(", chin up (told to lower it)");
+        }
+        if (yaw.equals("left")) {
+            sb.append(", head turned to your left");
+        } else if (yaw.equals("right")) {
+            sb.append(", head turned to your right");
+        }
+        if (tilt.equals("yes")) {
+            sb.append(", head tilted");
+        }
+        if (backlit.equals("yes")) {
+            sb.append(", light behind you");
+        }
+        if (key.indexOf("|dark") >= 0 || key.equals("dark")) {
+            sb.append(", light low");
+        }
+        return sb.toString();
+    }
 }
