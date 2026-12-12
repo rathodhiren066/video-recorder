@@ -404,4 +404,23 @@ public final class Talk {
         }
         return " Everything is right, hold steady.";
     }
+
+    /**
+     * Whether this state is asking him to change something. Used for the correction buzz, so it
+     * must be true for any directional advice and for any extra line, and false when he is
+     * centred with nothing to fix and false for "no face" and "too dark", which have no
+     * direction to move in.
+     */
+    public static boolean needsCorrection(String key) {
+        if (key == null || key.length() == 0) {
+            return false;
+        }
+        if (key.equals("none") || key.equals("dark") || key.equals("starting")) {
+            return false;
+        }
+        if (!Guide.centred(key)) {
+            return true;
+        }
+        return key.contains("|yaw=") || key.contains("|chin=") || key.contains("|tilt=") || key.contains("|dist=") || key.contains("|backlit=") || key.contains("|dark");
+    }
 }

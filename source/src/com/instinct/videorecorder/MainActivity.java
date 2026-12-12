@@ -29,6 +29,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean cameraOpen;
     private java.io.File currentFile;
     private long recStartedAt;
+    private android.os.Vibrator vibrator;
+    private boolean vibrateOn = true;
+    private long lastBuzzAt;
+    private android.widget.CheckBox vibrateBox;
     private android.widget.Button btnSaveSpot;
     private android.widget.Button btnSpotBack;
     private int faceCountNow;
@@ -360,6 +364,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         android.content.SharedPreferences sharedPreferences = getSharedPreferences("vr", 0);
         this.prefs = sharedPreferences;
+        this.vibrateOn = sharedPreferences.getBoolean("vibrate", true);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                android.os.VibratorManager vibratorManager = (android.os.VibratorManager) getSystemService("vibrator_manager");
+                this.vibrator = vibratorManager == null ? null : vibratorManager.getDefaultVibrator();
+            } else {
+                this.vibrator = (android.os.Vibrator) getSystemService("vibrator");
+            }
+        } catch (java.lang.Throwable th) {
+            this.vibrator = null;
+        }
         int i = sharedPreferences.getInt("repeat_index", 0);
         this.repeatIndex = i;
         if (i < 0 || i >= REPEAT_SECONDS.length) {
@@ -507,12 +522,58 @@ public class MainActivity extends android.app.Activity implements android.view.S
         return sb.toString();
     }
 
+    /**
+     * One short tap when he lands in the centre, two stronger taps when something needs
+     * correcting. Different count, different length and different strength, so they are told
+     * apart by feel without looking.
+     */
+    private void buzzCentred() {
+        if (!this.vibrateOn || this.vibrator == null || !this.vibrator.hasVibrator()) {
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - this.lastBuzzAt < 400L) {
+            return;
+        }
+        this.lastBuzzAt = now;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                this.vibrator.vibrate(android.os.VibrationEffect.createOneShot(70L, 140));
+            } else {
+                this.vibrator.vibrate(70L);
+            }
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "vibration failed", th);
+        }
+    }
+
+    private void buzzCorrect() {
+        if (!this.vibrateOn || this.vibrator == null || !this.vibrator.hasVibrator()) {
+            return;
+        }
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - this.lastBuzzAt < 1200L) {
+            return;
+        }
+        this.lastBuzzAt = now;
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                this.vibrator.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0L, 45L, 90L, 45L}, new int[]{0, 200, 0, 200}, -1));
+            } else {
+                this.vibrator.vibrate(new long[]{0L, 45L, 90L, 45L}, -1);
+            }
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "vibration failed", th);
+        }
+    }
+
     private void playCentredTone() {
         if (this.toneBusy) {
             return;
         }
         this.toneBusy = true;
         this.centredTones++;
+        this.buzzCentred();
         new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.95
             @Override // java.lang.Runnable
             public void run() {
@@ -670,6 +731,22 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.soundBox.setTextColor(-1);
         this.soundBox.setTextSize(18.0f);
         this.settingsPanel.addView(this.soundBox);
+        android.widget.CheckBox vibrateCheck = new android.widget.CheckBox(this);
+        this.vibrateBox = vibrateCheck;
+        vibrateCheck.setText("Vibrate when centred and when correcting");
+        this.vibrateBox.setChecked(this.vibrateOn);
+        this.vibrateBox.setTextColor(-1);
+        this.vibrateBox.setTextSize(18.0f);
+        this.vibrateBox.setOnClickListener(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.2
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity mainActivity = com.instinct.videorecorder.MainActivity.this;
+                mainActivity.vibrateOn = mainActivity.vibrateBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("vibrate", com.instinct.videorecorder.MainActivity.this.vibrateOn).apply();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.vibrateOn ? "Vibration on." : "Vibration off.");
+            }
+        });
+        this.settingsPanel.addView(this.vibrateBox);
         android.widget.CheckBox checkBox2 = new android.widget.CheckBox(this);
         this.mirrorBox = checkBox2;
         checkBox2.setText("Swap left and right");
@@ -1105,6 +1182,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         append2.append(str3).append("\n");
         sb.append("Guidance for the current state: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
+        sb.append("Vibration: ").append(this.vibrateOn ? "on" : "off").append(this.vibrator == null || !this.vibrator.hasVibrator() ? ", no vibrator on this phone" : "").append("\n");
         sb.append("Faces in frame: ").append(this.faceCountNow).append(this.faceCountNow == 1 ? " (one face, the ordinary guidance applies)" : this.faceCountNow == 0 ? " (no face)" : " (the count is said when it changes)").append(this.faceCountSpokeAt == 0 ? "" : ", count last said " + secs(ageMs(uptimeMillis, this.faceCountSpokeAt)) + " s ago").append("\n");
         if (this.prefs.contains("spot_cx")) {
             sb.append("Saved spot: ").append(com.instinct.videorecorder.Talk.spotSavedWords(this.prefs.getFloat("spot_cx", 0.5f), this.prefs.getFloat("spot_cy", 0.45f), this.prefs.getFloat("spot_dist", 0.0f))).append(" saved on the ").append(this.prefs.getInt("spot_cam", this.facing) == 1 ? "front" : "back").append(" camera").append(this.spotCoaching ? ", following it now" : "").append("\n");
@@ -1285,6 +1363,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.centredEntries++;
             this.centredAnnounced++;
             this.playCentredTone();
+        } else if (com.instinct.videorecorder.Talk.needsCorrection(str)) {
+            this.buzzCorrect();
         }
         speak(str2, true);
     }
