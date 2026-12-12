@@ -7,7 +7,7 @@ BT=/tmp/sdk/android-14
 AJ=/tmp/sdk/android-35/android.jar
 CP=$(paste -sd: /tmp/mlk/jars.txt)
 
-rm -rf build/classes-exp dex-exp build/exp-unsigned.apk build/exp-aligned.apk build/VideoRecorder-5.7-mlkit.apk
+rm -rf build/classes-exp dex-exp build/exp-unsigned.apk build/exp-aligned.apk build/VideoRecorder-5.9-mlkit.apk
 mkdir -p build/classes-exp
 javac -encoding UTF-8 -nowarn -source 8 -target 8 -bootclasspath "$AJ" -classpath "libs/*:$CP" -d build/classes-exp src/com/instinct/videorecorder/*.java
 
@@ -45,8 +45,8 @@ PY
 
 $BT/zipalign -f -p 4 build/exp-unsigned.apk build/exp-aligned.apk
 $BT/apksigner sign --ks keystore.jks --ks-key-alias vr --ks-pass pass:vrpass123 --key-pass pass:vrpass123 \
-    --out build/VideoRecorder-5.7-mlkit.apk build/exp-aligned.apk
-$BT/apksigner verify --print-certs build/VideoRecorder-5.7-mlkit.apk | head -3
-$BT/aapt2 dump badging build/VideoRecorder-5.7-mlkit.apk | head -2
-ls -la build/VideoRecorder-5.7-mlkit.apk
-sha256sum build/VideoRecorder-5.7-mlkit.apk
+    --out build/VideoRecorder-5.9-mlkit.apk build/exp-aligned.apk
+$BT/apksigner verify --print-certs build/VideoRecorder-5.9-mlkit.apk | head -3
+$BT/aapt2 dump badging build/VideoRecorder-5.9-mlkit.apk | head -2
+ls -la build/VideoRecorder-5.9-mlkit.apk
+sha256sum build/VideoRecorder-5.9-mlkit.apk

@@ -9,11 +9,20 @@ package com.instinct.videorecorder;
  * of the same sentence, so he never loses the framing advice when the room is dim.
  */
 public final class Guide {
-    /** Half width of the "good enough" window across the frame. */
-    private static final double DEAD_X = 0.045;
+    /**
+     * Half width of the "good enough" window across the frame.
+     *
+     * He steers into this window by ear alone, with the tone as the only cue, so it has to be a
+     * window a person can actually find and stay in. At 0.045 he was 14 per cent off centre and
+     * heard nothing at all, which tells him nothing about which way to move. At 0.10 the window
+     * is 20 per cent of the frame width, 128 pixels across on a 640 wide image, 64 pixels either
+     * side of the middle. A face held anywhere in that band still looks centred in a portrait,
+     * and it is wide enough to sweep into and hold without seeing it.
+     */
+    public static final double DEAD_X = 0.10;
     /** Where the face centre should sit down the frame. */
     private static final double TARGET_Y = 0.45;
-    private static final double DEAD_Y = 0.05;
+    public static final double DEAD_Y = 0.05;
     /** Beyond this the drift counts as large, not slight. */
     private static final double STRONG_X = 0.14;
     private static final double STRONG_Y = 0.14;
@@ -154,6 +163,35 @@ public final class Guide {
     /** True when the advice is "you are centred" - used only for the chime and the report. */
     public static boolean centred(String key) {
         return key != null && key.startsWith("h=|v=|s=|e=");
+    }
+
+    /**
+     * Centred in the frame, ignoring how big the face is.
+     *
+     * The centre tone answers one question: am I in the middle. Distance is separate advice and
+     * is spoken on its own, so a face that is a little too close must not silence the tone -
+     * that left him with no tone at all for a whole session at 42 cm. Position only: across,
+     * down, and whether the face is running out of the frame at an edge.
+     */
+    public static boolean centredPosition(String key) {
+        if (key == null) {
+            return false;
+        }
+        int h = key.indexOf("|h=");
+        String horiz = tokenOf(key, "h=");
+        String vert = tokenOf(key, "v=");
+        String edge = tokenOf(key, "e=");
+        return horiz.length() == 0 && vert.length() == 0 && edge.length() == 0;
+    }
+
+    private static String tokenOf(String key, String name) {
+        int at = key.indexOf(name);
+        if (at < 0) {
+            return "";
+        }
+        int from = at + name.length();
+        int to = key.indexOf('|', from);
+        return to < 0 ? key.substring(from) : key.substring(from, to);
     }
 
     private static String clause(String horiz, String vert, String size, boolean withVerb) {

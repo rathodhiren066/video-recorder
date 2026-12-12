@@ -1329,6 +1329,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append("App: version could not be read\n");
         }
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+        com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
+        sb.append("ML Kit detector: ").append(mlkitReport == null ? "not created" : mlkitReport.status)
+                .append(mlkitReport == null || mlkitReport.loadMs < 0 ? "" : " in " + mlkitReport.loadMs + " ms")
+                .append(", calls ").append(mlkitReport == null ? 0 : mlkitReport.calls)
+                .append(", failures ").append(mlkitReport == null ? 0 : mlkitReport.failures)
+                .append(", last call ").append(mlkitReport == null ? -1 : mlkitReport.lastMs).append(" ms")
+                .append(", in use: ").append(detectorLine()).append("\n");
+        sb.append("Light numbers: face box average ").append(this.lastBoxLuma).append(" (this is the one the dark warning uses, on a 0 to 255 scale)")
+                .append(", middle of the frame ").append(this.lastCentreLuma)
+                .append(", dark warning line: on below ").append(com.instinct.videorecorder.Light.DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.DARK_OFF_ABOVE)
+                .append(", with no face found on below ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_OFF_ABOVE)
+                .append(", dark warning now ").append(this.darkState ? "on" : "off").append("\n");
         sb.append("Camera in use: id ").append(this.cameraIdStr).append(", ").append(this.facing == 1 ? "front" : "back").append(", sensor turned ").append(this.sensorOrientation).append("\n");
         try {
             android.hardware.camera2.CameraManager cameraManager = (android.hardware.camera2.CameraManager) getSystemService("camera");
@@ -1425,6 +1437,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Voice: ").append(voiceLine()).append("\n");
         sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", said ").append(this.summaryAt == 0 ? "never" : secs(ageMs(uptimeMillis, this.summaryAt)) + " s ago").append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
+                .append(" (tolerance across plus or minus ").append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * 1000.0d) / 10.0d).append(" per cent of the width, ")
+                .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * (this.previewWidth > 0 ? this.previewWidth : 640))).append(" px on a ").append(this.previewWidth > 0 ? this.previewWidth : 640).append(" px wide frame, and down plus or minus ")
+                .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_Y * 1000.0d) / 10.0d).append(" per cent, size ignored)")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
                 .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
@@ -1478,11 +1493,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
-        sb.append("Light numbers: face box average ").append(this.lastBoxLuma).append(" (this is the one the dark warning uses, on a 0 to 255 scale)")
-                .append(", middle of the frame ").append(this.lastCentreLuma)
-                .append(", dark warning line: on below ").append(com.instinct.videorecorder.Light.DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.DARK_OFF_ABOVE)
-                .append(", with no face found on below ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_OFF_ABOVE)
-                .append(", dark warning now ").append(this.darkState ? "on" : "off").append("\n");
         sb.append("Headphones: ").append(this.headphonesSeen ? "seen, so the long tone may run during a take" : "none seen, so a take gets the short chime only").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
@@ -1495,13 +1505,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", distance in use: ").append(this.distanceCheck.using() ? "the landmarker's own" : "the eye spacing")
                 .append(", matrix readings seen ").append(this.matrixPoseSeen)
                 .append(", checks passed ").append(this.distanceCheck.good()).append(" of ").append(this.distanceCheck.seen()).append("\n");
-        com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
-        sb.append("ML Kit detector: ").append(mlkitReport == null ? "not created" : mlkitReport.status)
-                .append(mlkitReport == null || mlkitReport.loadMs < 0 ? "" : " in " + mlkitReport.loadMs + " ms")
-                .append(", calls ").append(mlkitReport == null ? 0 : mlkitReport.calls)
-                .append(", failures ").append(mlkitReport == null ? 0 : mlkitReport.failures)
-                .append(", last call ").append(mlkitReport == null ? -1 : mlkitReport.lastMs).append(" ms")
-                .append(", in use: ").append(detectorLine()).append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", ran ").append(this.detRuns).append(" times, left out of ").append(this.detSkips).append(" frames because the face was already being followed, detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
         if (snap != null) {
             sb.append("Last analysed frame: ").append(this.lastVerdictAt == 0 ? "none yet" : secs(ageMs(uptimeMillis, this.lastVerdictAt)) + " s ago").append(", brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
@@ -2799,7 +2802,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
                     com.instinct.videorecorder.MainActivity.this.noteGuideChange();
                 }
-                boolean centred = com.instinct.videorecorder.Guide.centred(key);
+                boolean centred = com.instinct.videorecorder.Guide.centredPosition(key);
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
