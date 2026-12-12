@@ -109,6 +109,11 @@ public final class Guide {
         return new String[]{key, text.toString()};
     }
 
+    /** True when the advice is "you are centred" - used only for the chime and the report. */
+    public static boolean centred(String key) {
+        return key != null && key.startsWith("h=|v=|s=|e=");
+    }
+
     private static String clause(String horiz, String vert, String size, boolean withVerb) {
         String a = join(horiz, vert);
         if (a.isEmpty()) {

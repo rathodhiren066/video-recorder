@@ -80,6 +80,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private java.lang.String ttsLang;
     private float ttsRate;
     private float ttsPitch;
+    private boolean toneBusy;
+    private boolean centredNow;
+    private int centredEntries;
+    private int centredAnnounced;
+    private int centredTones;
+    private double lastOffsetX;
+    private double lastOffsetY;
+    private double lastOffsetPxX;
+    private double lastOffsetPxY;
     private int facing = 1;
     private int cameraId = -1;
     private int sensorOrientation = 90;
@@ -112,6 +121,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile long lastVerdictAt;
     private long lastSpeakAt;
     private int utterSeq;
+    private int utterStarted;
     private java.lang.String spokenKey = "";
     private java.lang.String pendingKey = "";
     private long pendingSince;
@@ -384,6 +394,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
                 @Override // android.speech.tts.UtteranceProgressListener
                 public void onStart(java.lang.String str) {
+                    com.instinct.videorecorder.MainActivity.this.onUtteranceStart(str);
                 }
 
                 @Override // android.speech.tts.UtteranceProgressListener
@@ -401,23 +412,79 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.onUtteranceEnd(str);
                 }
             });
-        } catch (java.lang.Throwable th4) {
+        } catch (java.lang.Throwable th3) {
         }
         this.ttsReady = true;
         this.logEvent("speech engine " + this.ttsEngine + ", voice " + this.ttsVoiceName + ", language " + this.ttsLang);
     }
 
     private java.lang.String voiceLine() {
-        java.lang.String engine = systemVoiceEngine();
+        java.lang.String systemVoiceEngine = systemVoiceEngine();
         java.lang.StringBuilder sb = new java.lang.StringBuilder();
-        sb.append(this.ttsReady ? "" : "not ready, ");
-        sb.append("engine ").append(this.ttsEngine == null ? "unknown" : this.ttsEngine);
-        sb.append(", system engine ").append(engine == null ? "unset" : engine);
-        sb.append(", voice ").append(this.ttsVoiceName == null ? "engine default" : this.ttsVoiceName);
-        sb.append(", language ").append(this.ttsLang == null ? "engine default" : this.ttsLang);
-        sb.append(", rate ").append(this.ttsRate).append(", pitch ").append(this.ttsPitch);
+        if (this.ttsReady) {
+            sb.append("app speech ready");
+            sb.append(", engine ").append(this.ttsEngine == null ? "unknown" : this.ttsEngine);
+            sb.append(", voice ").append(this.ttsVoiceName == null ? "engine default" : this.ttsVoiceName);
+            sb.append(", language ").append(this.ttsLang == null ? "engine default" : this.ttsLang);
+            sb.append(", rate ").append(this.ttsRate).append(", pitch ").append(this.ttsPitch);
+        } else {
+            sb.append("app speech engine not started, guidance spoken by TalkBack");
+            sb.append(", system engine ").append(systemVoiceEngine == null ? "unset" : systemVoiceEngine);
+        }
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
+        sb.append(", lines asked ").append(this.utterSeq).append(", started ").append(this.utterStarted);
         return sb.toString();
+    }
+
+    private void playCentredTone() {
+        if (this.toneBusy) {
+            return;
+        }
+        this.toneBusy = true;
+        this.centredTones++;
+        new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.95
+            @Override // java.lang.Runnable
+            public void run() {
+                android.media.AudioTrack audioTrack = null;
+                try {
+                    int i = 44100;
+                    short[] centred = com.instinct.videorecorder.Chime.centred(i);
+                    audioTrack = new android.media.AudioTrack.Builder()
+                            .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                            .setAudioFormat(new android.media.AudioFormat.Builder()
+                                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(i)
+                                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                            .setBufferSizeInBytes(centred.length * 2)
+                            .build();
+                    audioTrack.write(centred, 0, centred.length);
+                    audioTrack.play();
+                    java.lang.Thread.sleep(((centred.length * 1000L) / i) + 80L);
+                } catch (java.lang.Throwable th) {
+                    android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "centred tone failed", th);
+                } finally {
+                    try {
+                        if (audioTrack != null) {
+                            audioTrack.stop();
+                            audioTrack.release();
+                        }
+                    } catch (java.lang.Throwable th2) {
+                    }
+                    com.instinct.videorecorder.MainActivity.this.toneBusy = false;
+                }
+            }
+        }).start();
+    }
+
+    private static long ageMs(long j, long j2) {
+        if (j2 <= 0) {
+            return -1L;
+        }
+        long j3 = j - j2;
+        return j3 < 0 ? 0L : j3;
     }
 
     private int dp(int i) {
@@ -752,7 +819,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 i++;
             }
         }
-        sb.append("Picture frames: total ").append(this.framesTotal).append(", last 3 seconds ").append(i).append(", last frame ").append(this.lastFrameMs == 0 ? "never" : (uptimeMillis - this.lastFrameMs) + " ms ago").append("\n");
+        sb.append("Picture frames: total ").append(this.framesTotal).append(", last 3 seconds ").append(i).append(", last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
         sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
         sb.append("Rotation: chosen ").append(this.previewRotation).append(", last used ").append(this.lastRotUsed).append(", saved front ").append(this.prefs.getInt("rot_front", -1)).append(", saved back ").append(this.prefs.getInt("rot_back", -1)).append("\n");
@@ -765,9 +832,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             str = snap.searchMode == 2 ? "medium" : snap.searchMode == 3 ? "waiting for the next full sweep" : "full";
         }
-        append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? (uptimeMillis - this.lastFaceAt) + " ms ago" : "never").append("\n");
+        append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? ageMs(uptimeMillis, this.lastFaceAt) + " ms ago" : "never").append("\n");
         sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(this.moveCount > 0 ? java.lang.Math.round(this.sumMovePx / ((double) this.moveCount)) : 0L).append(" px on average, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
+        sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
+                .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
+                .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
+                .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
+                .append(java.lang.Math.round(this.lastOffsetPxY)).append(" px) from the target line")
+                .append(", state ").append(this.lastVerdictKey)
+                .append(", spoken state ").append(this.spokenKey)
+                .append(", entered centre ").append(this.centredEntries).append(" times")
+                .append(", announced ").append(this.centredAnnounced).append(" times")
+                .append(", tone played ").append(this.centredTones).append(" times").append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
         if (snap != null) {
             sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
@@ -875,6 +952,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastGuideAt = uptimeMillis;
         this.spokenKey = str;
         this.lastGuideText = str2;
+        if (com.instinct.videorecorder.Guide.centred(str)) {
+            this.centredAnnounced++;
+        }
         speak(str2, true);
     }
 
@@ -892,6 +972,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             textToSpeech.speak(str, z ? 0 : 1, null, str2);
         } else {
             this.status.announceForAccessibility(str);
+        }
+    }
+
+    private void onUtteranceStart(java.lang.String str) {
+        if (str != null && str.equals("vr" + this.utterSeq)) {
+            this.utterStarted++;
         }
     }
 
@@ -1476,6 +1562,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             guide = com.instinct.videorecorder.Guide.analyse(bx, by, bwd, bhd, this.mirrorBox.isChecked(), this.darkState);
         }
+        if (has) {
+            this.lastOffsetX = (bx + (bwd / 2.0d)) - 0.5d;
+            this.lastOffsetY = (by + (bhd / 2.0d)) - 0.45d;
+            this.lastOffsetPxX = this.lastOffsetX * ((double) (bw > 0 ? bw : i));
+            this.lastOffsetPxY = this.lastOffsetY * ((double) (bh > 0 ? bh : i2));
+        }
         final java.lang.String key = guide[0];
         final java.lang.String text = guide[1];
         final boolean changed = true ^ key.equals(this.lastVerdictKey);
@@ -1490,6 +1582,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
                     com.instinct.videorecorder.MainActivity.this.noteGuideChange();
                 }
+                boolean centred = com.instinct.videorecorder.Guide.centred(key);
+                if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
+                    com.instinct.videorecorder.MainActivity.this.centredEntries++;
+                    com.instinct.videorecorder.MainActivity.this.playCentredTone();
+                }
+                com.instinct.videorecorder.MainActivity.this.centredNow = centred;
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
             }
         });
