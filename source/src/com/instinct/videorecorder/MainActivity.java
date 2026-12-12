@@ -92,6 +92,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int meshMs;
     private int segMs;
     private int segFrame;
+    private int segRuns;
     private int yawState;
     private int pitchState;
     private int rollState;
@@ -920,14 +921,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
             light.append("segmenter still loading");
         } else if (!segObject.ready || this.segBroken) {
             light.append("segmenter ").append(this.segBroken ? "stopped working" : segObject.status);
-        } else if (segReport == null || !segReport.ok) {
-            light.append("segmenter ready, no reading yet");
+        } else if (segReport == null) {
+            light.append("segmenter ready, never asked yet, runs ").append(this.segRuns);
+        } else if (!segReport.ok) {
+            light.append("segmenter ready, no reading after ").append(this.segRuns).append(" runs: ").append(segReport.reason.length() > 0 ? segReport.reason : "reason unknown").append(", ").append(this.segMs).append(" ms");
         } else {
             light.append("person ").append(java.lang.Math.round(segReport.personFraction * 100.0d)).append("% of frame")
                     .append(", face light ").append(segReport.personLuma)
                     .append(", background light ").append(segReport.backgroundLuma)
                     .append(", backlit ").append(segReport.backlit ? "yes" : "no")
-                    .append(", ").append(this.segMs).append(" ms");
+                    .append(", ").append(this.segMs).append(" ms")
+                    .append(", runs ").append(this.segRuns);
         }
         sb.append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
@@ -1639,8 +1643,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         com.instinct.videorecorder.MpSeg segModel = this.seg;
         if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && this.segFrame % 3 == 0) {
             try {
+                this.segRuns++;
                 com.instinct.videorecorder.MpSeg.Reading segReading = segModel.measure(bright, bw, bh);
-                if (segReading != null && segReading.ok) {
+                if (segReading != null) {
                     this.lastSeg = segReading;
                     this.segMs = (int) segModel.lastMs;
                 }

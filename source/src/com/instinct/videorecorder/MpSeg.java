@@ -3,7 +3,6 @@ package com.instinct.videorecorder;
 import android.content.Context;
 import android.graphics.Bitmap;
 
-import com.google.mediapipe.framework.image.BitmapExtractor;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.core.BaseOptions;
@@ -30,6 +29,7 @@ public final class MpSeg {
         public int personLuma;
         public int backgroundLuma;
         public boolean backlit;
+        public String reason = "";
     }
 
     private ImageSegmenter segmenter;
@@ -73,6 +73,7 @@ public final class MpSeg {
     public Reading measure(int[] gray, int width, int height) {
         Reading reading = new Reading();
         if (segmenter == null || !ready || gray == null || width <= 0 || height <= 0) {
+            reading.reason = "segmenter is not running";
             return reading;
         }
         if (bitmap == null || bw != width || bh != height) {
@@ -89,29 +90,61 @@ public final class MpSeg {
         bitmap.setPixels(px, 0, width, 0, 0, width, height);
         MPImage image = new BitmapImageBuilder(bitmap).build();
         long t0 = android.os.SystemClock.uptimeMillis();
-        ImageSegmenterResult result = segmenter.segment(image);
+        ImageSegmenterResult result;
+        try {
+            result = segmenter.segment(image);
+        } catch (Throwable t) {
+            lastMs = android.os.SystemClock.uptimeMillis() - t0;
+            reading.reason = "the segmenter call failed: " + t;
+            android.util.Log.w("VideoRecorder", "segmenter call failed", t);
+            return reading;
+        }
         lastMs = android.os.SystemClock.uptimeMillis() - t0;
         Optional<MPImage> maskImage = result.categoryMask();
         if (maskImage == null || !maskImage.isPresent()) {
+            reading.reason = "the segmenter returned no mask";
             return reading;
         }
-        Bitmap mask;
-        try {
-            mask = BitmapExtractor.extract(maskImage.get());
-        } catch (Throwable t) {
-            android.util.Log.w("VideoRecorder", "segmentation mask could not be read", t);
-            return reading;
-        }
-        if (mask == null) {
-            return reading;
-        }
+        MPImage mask = maskImage.get();
         int mw = mask.getWidth();
         int mh = mask.getHeight();
         if (mw <= 0 || mh <= 0) {
+            reading.reason = "the mask came back empty";
             return reading;
         }
-        int[] maskPixels = new int[mw * mh];
-        mask.getPixels(maskPixels, 0, mw, 0, 0, mw, mh);
+        // The mask is a byte buffer, not a Bitmap: BitmapExtractor cannot read it, so take the
+        // bytes directly and copy them out before the image is closed.
+        byte[] maskPixels = new byte[mw * mh];
+        try {
+            java.nio.ByteBuffer buffer = com.google.mediapipe.framework.image.ByteBufferExtractor.extract(mask);
+            buffer.rewind();
+            buffer.get(maskPixels, 0, Math.min(maskPixels.length, buffer.remaining()));
+        } catch (Throwable t) {
+            reading.reason = "the mask bytes could not be read: " + t;
+            android.util.Log.w("VideoRecorder", "segmentation mask could not be read", t);
+            try {
+                mask.close();
+            } catch (Throwable th) {
+            }
+            return reading;
+        }
+        try {
+            mask.close();
+        } catch (Throwable th) {
+        }
+        return fromMask(maskPixels, mw, mh, gray, width, height);
+    }
+
+    /**
+     * Turns a category mask plus the grey frame into a reading. Kept separate from the
+     * segmenter call so the maths can be checked off the phone with a made-up mask.
+     */
+    static Reading fromMask(byte[] maskPixels, int mw, int mh, int[] gray, int width, int height) {
+        Reading out = new Reading();
+        if (maskPixels == null || mw <= 0 || mh <= 0 || gray == null || width <= 0 || height <= 0) {
+            out.reason = "nothing to read";
+            return out;
+        }
         long personSum = 0;
         long backgroundSum = 0;
         int personCount = 0;
@@ -126,8 +159,8 @@ public final class MpSeg {
                 if (gx >= width) {
                     gx = width - 1;
                 }
-                int luma = gray[gy * width + gx] & 255;
-                int category = maskPixels[y * mw + x] & 255;
+                int luma = gray[(gy * width) + gx] & 255;
+                int category = maskPixels[(y * mw) + x] & 255;
                 if (category != 0) {
                     personSum += luma;
                     personCount++;
@@ -138,14 +171,23 @@ public final class MpSeg {
             }
         }
         int total = personCount + backgroundCount;
-        if (total <= 0 || personCount <= 0 || backgroundCount <= 0) {
-            return reading;
+        if (total <= 0) {
+            out.reason = "the mask had no pixels";
+            return out;
         }
-        reading.ok = true;
-        reading.personFraction = personCount / (double) total;
-        reading.personLuma = (int) (personSum / personCount);
-        reading.backgroundLuma = (int) (backgroundSum / backgroundCount);
-        reading.backlit = reading.backgroundLuma > 80 && (reading.backgroundLuma - reading.personLuma) > 25;
-        return reading;
+        if (personCount <= 0) {
+            out.reason = "no person found in the frame";
+            return out;
+        }
+        if (backgroundCount <= 0) {
+            out.reason = "nothing but the person in the frame";
+            return out;
+        }
+        out.ok = true;
+        out.personFraction = personCount / (double) total;
+        out.personLuma = (int) (personSum / personCount);
+        out.backgroundLuma = (int) (backgroundSum / backgroundCount);
+        out.backlit = out.backgroundLuma > 80 && (out.backgroundLuma - out.personLuma) > 25;
+        return out;
     }
 }
