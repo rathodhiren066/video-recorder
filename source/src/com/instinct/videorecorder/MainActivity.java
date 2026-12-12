@@ -111,6 +111,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private double sensorWmm;
     private double sensorHmm;
     private volatile com.instinct.videorecorder.MpFaceMesh.Mesh lastMesh;
+    private volatile long meshAt;
     private volatile com.instinct.videorecorder.MpSeg.Reading lastSeg;
     private double lastOffsetX;
     private double lastOffsetY;
@@ -944,10 +945,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             head.append("landmarker still loading");
         } else if (!meshObject.ready || this.meshBroken) {
             head.append("landmarker ").append(this.meshBroken ? "stopped working" : meshObject.status);
-        } else if (meshReport == null || !meshReport.found) {
-            head.append("landmarker ready, no face in the last frame, ").append(this.meshMs).append(" ms");
+        } else if (meshReport == null) {
+            head.append("landmarker ready, has not run yet, it runs on every third analysed frame");
+        } else if (!meshReport.found) {
+            head.append("landmarker ready, the frame it looked at ").append(secs(ageMs(uptimeMillis, this.meshAt))).append(" s ago had no face in it (it runs on every third analysed frame, so this is not the frame the detector just used)");
         } else {
-            head.append("landmarker ready, turned ").append(java.lang.Math.round(meshReport.yawDeg)).append(" deg (plus means turned to your left)")
+            head.append("landmarker ready, looked ").append(secs(ageMs(uptimeMillis, this.meshAt))).append(" s ago, turned ").append(java.lang.Math.round(meshReport.yawDeg)).append(" deg (plus means turned to your left)")
                     .append(", tilt ").append(java.lang.Math.round(meshReport.rollDeg)).append(" deg")
                     .append(", chin ratio ").append(java.lang.Math.round(meshReport.pitchRatio * 100.0d) / 100.0d)
                     .append(", eye spacing ").append(java.lang.Math.round(meshReport.eyeDistance * 1000.0d) / 10.0d).append("% of width")
@@ -1178,8 +1181,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /**
      * The status sentence. Said two seconds after the guidance for the current state was
-     * spoken, then again whenever the state changes, and every 20 seconds while it does not,
-     * so it is a status he can wait for rather than a loop.
+     * spoken, then again whenever the state changes, and every 10 seconds while it does not.
      */
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
@@ -1193,7 +1195,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
             return;
         }
-        if (key.equals(this.summaryKey) && now - this.summaryAt < 20000L) {
+        if (key.equals(this.summaryKey) && now - this.summaryAt < 10000L) {
             return;
         }
         this.summaryKey = key;
@@ -1792,6 +1794,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
                 if (meshResult != null) {
                     this.lastMesh = meshResult;
+                    this.meshAt = uptimeMillis;
                     this.meshMs = (int) meshModel.lastMs;
                 }
             } catch (java.lang.Throwable th) {
