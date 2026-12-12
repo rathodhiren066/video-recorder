@@ -52,6 +52,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.view.SurfaceHolder holder;
     private boolean inResult;
     private long lastDetectAt;
+    int busyDrops = 0;
+    int gapDrops = 0;
+    volatile long queueWaitSum = 0L;
+    volatile long taskSum = 0L;
+    volatile int taskCount = 0;
+    volatile long longestGapMs = 0L;
+    final long[] finishTimes = new long[64];
+    int finishIdx = 0;
     private long lastFrameMs;
     private long lastGuideAt;
     private java.lang.String lastGuideText;
@@ -1342,6 +1350,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 i++;
             }
         }
+        sb.append("Analysis rate: ").append(rateWords(rateOver(this.analyseTimes, this.analyseIdx, uptimeMillis))).append(" started a second, ")
+                .append(rateWords(rateOver(this.finishTimes, this.finishIdx, uptimeMillis))).append(" finished a second, camera delivering ")
+                .append(rateWords(rateOver(this.frameTimes, this.frameTimeIdx, uptimeMillis))).append(" a second")
+                .append(", dropped because the last analysis was still running ").append(this.busyDrops).append(" times")
+                .append(", dropped by the rate limit ").append(this.gapDrops).append(" times")
+                .append(", average wait before an analysis started ").append(this.taskCount <= 0 ? "unknown" : (this.queueWaitSum / this.taskCount) + " ms")
+                .append(", average time on the analysis thread ").append(this.taskCount <= 0 ? "unknown" : (this.taskSum / this.taskCount) + " ms")
+                .append(", longest gap between starts ").append(this.longestGapMs).append(" ms\n");
         sb.append("Camera: ").append(java.lang.Math.round((i / 3.0d) * 10.0d) / 10.0d).append(" frames a second now, ").append(this.framesTotal).append(" since the camera opened, last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
         sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
@@ -1383,7 +1399,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", tone played ").append(this.centredTones).append(" times")
                 .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times")
                 .append(", centre cue running: ").append(this.cueGate.running() ? "yes" : "no")
-                .append(", a wobble shorter than ").append(com.instinct.videorecorder.CentreCueGate.OUT_HOLD_MS).append(" ms does not stop or restart the tone").append("\n");
+                .append(", the tone runs exactly while the guidance says centred, with no hold of its own").append("\n");
         com.instinct.videorecorder.MpFaceMesh.Mesh meshReport = this.lastMesh;
         com.instinct.videorecorder.MpFaceMesh meshObject = this.mesh;
         java.lang.StringBuilder head = sb.append("Head: ");
@@ -1508,6 +1524,42 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /*
         Code decompiled incorrectly, please refer to instructions dump.
     */
+    /** Called on the analysis thread as a frame's work starts, so the wait before it can be seen. */
+    long noteTaskStart(long submittedAt) {
+        long startedAt = android.os.SystemClock.uptimeMillis();
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY);
+        this.queueWaitSum += startedAt - submittedAt;
+        this.taskCount++;
+        return startedAt;
+    }
+
+    /** Called when a frame's work is done: the time it took, and it frees the pipeline. */
+    void noteTaskEnd(long startedAt) {
+        long endedAt = android.os.SystemClock.uptimeMillis();
+        this.taskSum += endedAt - startedAt;
+        synchronized (this.finishTimes) {
+            this.finishTimes[this.finishIdx % this.finishTimes.length] = endedAt;
+            this.finishIdx++;
+        }
+        this.detectBusy = false;
+    }
+
+    private static java.lang.String rateWords(int inThreeSeconds) {
+        return java.lang.String.valueOf(java.lang.Math.round((inThreeSeconds / 3.0d) * 10.0d) / 10.0d);
+    }
+
+    /** How many entries of a ring of timestamps fall inside the last three seconds. */
+    private static int rateOver(long[] ring, int idx, long now) {
+        int n = java.lang.Math.min(idx, ring.length);
+        int count = 0;
+        for (int i = 0; i < n; i++) {
+            if (ring[i] > 0L && now - ring[i] <= 3000L) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /** Analyses per second over the last three seconds. */
     private double analyseRate(long now) {
         synchronized (this.analyseTimes) {
@@ -2177,10 +2229,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.frameTimeIdx = i3 + 1;
         this.framesTotal++;
         if (this.detectBusy || this.cameraDevice == null) {
+            if (this.cameraDevice != null) {
+                this.busyDrops++;
+            }
             return;
         }
         long uptimeMillis2 = android.os.SystemClock.uptimeMillis();
-        if (uptimeMillis2 - this.lastDetectAt < 120) {
+        long sinceLast = this.lastDetectAt == 0L ? 1000L : uptimeMillis2 - this.lastDetectAt;
+        if (sinceLast > this.longestGapMs && this.lastDetectAt != 0L) {
+            this.longestGapMs = sinceLast;
+        }
+        double rateNow = analyseRate(uptimeMillis2);
+        long minGap = rateNow < 6.5d ? 60L : 120L;
+        if (sinceLast < minGap) {
+            this.gapDrops++;
             return;
         }
         this.lastDetectAt = uptimeMillis2;
@@ -2191,10 +2253,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.detectPool.execute(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.24
             @Override // java.lang.Runnable
             public void run() {
+                long startedAt = com.instinct.videorecorder.MainActivity.this.noteTaskStart(uptimeMillis2);
                 try {
                     com.instinct.videorecorder.MainActivity.this.analyseFrame(bArr2, i, i2, i4);
                 } finally {
-                    com.instinct.videorecorder.MainActivity.this.detectBusy = false;
+                    com.instinct.videorecorder.MainActivity.this.noteTaskEnd(startedAt);
                 }
             }
             });
@@ -2429,6 +2492,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
         if (skippedDetect) {
+            synchronized (this.analyseRecent) {
+                this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+                this.analyseRecentIdx++;
+            }
             return;
         }
         int faceCount = countFaces(dets, 0.06d);
