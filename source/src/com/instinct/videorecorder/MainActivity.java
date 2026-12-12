@@ -174,6 +174,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private final com.instinct.videorecorder.PoseCheck poseCheck = new com.instinct.videorecorder.PoseCheck();
     private volatile boolean poseUsingMatrix = false;
     private volatile int matrixPoseSeen = 0;
+    private volatile int lastBoxLuma = -1;
+    private volatile int lastCentreLuma = -1;
     private volatile double matrixYawDeg = 0.0d;
     private volatile double matrixPitchDeg = 0.0d;
     private volatile double matrixRollDeg = 0.0d;
@@ -1469,6 +1471,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
+        sb.append("Light numbers: face box average ").append(this.lastBoxLuma).append(" (this is the one the dark warning uses, on a 0 to 255 scale)")
+                .append(", middle of the frame ").append(this.lastCentreLuma)
+                .append(", dark warning line: on below ").append(com.instinct.videorecorder.Light.DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.DARK_OFF_ABOVE)
+                .append(", with no face found on below ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_ON_BELOW).append(" and off above ").append(com.instinct.videorecorder.Light.NO_FACE_DARK_OFF_ABOVE)
+                .append(", dark warning now ").append(this.darkState ? "on" : "off").append("\n");
         sb.append("Headphones: ").append(this.headphonesSeen ? "seen, so the long tone may run during a take" : "none seen, so a take gets the short chime only").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
@@ -2630,16 +2637,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         int centreLuma = bright != null ? centreLuma(bright, bw, bh) : 0;
         int boxLuma = (bright == null || !has) ? -1 : meanLumaRect(bright, bw, bh, bx, by, bwd, bhd);
         if (boxLuma >= 0) {
-            if (boxLuma < 35) {
-                this.darkState = true;
-            } else if (boxLuma > 48) {
-                this.darkState = false;
-            }
-        } else if (centreLuma < 30) {
-            this.darkState = true;
-        } else if (centreLuma > 45) {
-            this.darkState = false;
+            this.darkState = com.instinct.videorecorder.Light.next(this.darkState, boxLuma);
+        } else {
+            this.darkState = com.instinct.videorecorder.Light.nextNoFace(this.darkState, centreLuma);
         }
+        this.lastBoxLuma = boxLuma;
+        this.lastCentreLuma = centreLuma;
         java.lang.String[] guide;
         if (this.haar == null && this.mp == null) {
             guide = new java.lang.String[]{"starting", "Getting the camera ready. One moment."};
