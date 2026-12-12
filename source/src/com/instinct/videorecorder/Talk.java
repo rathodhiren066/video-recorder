@@ -343,4 +343,24 @@ public final class Talk {
         }
         return "";
     }
+
+    /** How many faces are in the frame, in plain words. Nothing to say for one face. */
+    public static String faceCountWords(int faces) {
+        if (faces == 2) {
+            return "Two faces in the frame.";
+        }
+        if (faces == 3) {
+            return "Three faces in the frame.";
+        }
+        if (faces == 4) {
+            return "Four faces in the frame.";
+        }
+        if (faces == 5) {
+            return "Five faces in the frame.";
+        }
+        if (faces > 5) {
+            return "More than five faces in the frame.";
+        }
+        return "";
+    }
 }

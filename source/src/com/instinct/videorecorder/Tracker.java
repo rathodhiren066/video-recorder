@@ -47,6 +47,7 @@ public final class Tracker {
     private long lastSeenAt;
     private int switches;
     private long lockAt;
+    private boolean everLocked;
     private double lastCx;
     private double lastCy;
 
@@ -54,6 +55,7 @@ public final class Tracker {
         have = false;
         vx = 0;
         vy = 0;
+        everLocked = false;
     }
 
     public synchronized int switches() {
@@ -98,6 +100,17 @@ public final class Tracker {
     }
 
     public synchronized State update(List<Det> dets, int frameW, int frameH, long now) {
+        return update(dets, frameW, frameH, now, dets == null ? 0 : dets.size());
+    }
+
+    /**
+     * @param faceCount how many faces are in this frame, so the tracker knows whether a face
+     *                  that is not where the tracked one was could be somebody else. Once a
+     *                  face is locked it is kept for the session and never handed over: with
+     *                  several faces in frame the only face it will pick up is one sitting
+     *                  where the tracked face was last seen.
+     */
+    public synchronized State update(List<Det> dets, int frameW, int frameH, long now, int faceCount) {
         State st = new State();
         double dt = lastAt == 0 ? 0.12 : (now - lastAt) / 1000.0;
         if (dt < 0.02) {
@@ -110,7 +123,7 @@ public final class Tracker {
         double fw = frameW > 0 ? frameW : 1;
 
         if (!have) {
-            Det pick = pick(dets);
+            Det pick = this.everLocked ? this.rePick(dets, faceCount) : pick(dets);
             if (pick == null) {
                 st.missingMs = now - lastSeenAt;
                 return st;
@@ -122,8 +135,11 @@ public final class Tracker {
             vx = 0;
             vy = 0;
             have = true;
+            if (!this.everLocked) {
+                lockAt = now;
+            }
+            this.everLocked = true;
             lastSeenAt = now;
-            lockAt = now;
             lastCx = cx;
             lastCy = cy;
         } else {
@@ -177,7 +193,7 @@ public final class Tracker {
                 lastSeenAt = now;
             } else {
                 if (now - lastSeenAt > COAST_LIMIT_MS) {
-                    Det pick = nearest(dets, cx, cy, Math.max(w, h));
+                    Det pick = this.rePick(dets, faceCount);
                     if (pick == null) {
                         have = false;
                         st.missingMs = now - lastSeenAt;
@@ -189,8 +205,6 @@ public final class Tracker {
                     h = pick.h;
                     vx = 0;
                     vy = 0;
-                    switches++;
-                    lockAt = now;
                     lastSeenAt = now;
                 } else {
                     cx = px;
@@ -211,6 +225,33 @@ public final class Tracker {
         lastCx = cx;
         lastCy = cy;
         return st;
+    }
+
+    /**
+     * The face to pick up again after losing the tracked one. With one face in the frame it is
+     * that face; with several it must be the one sitting where the tracked face was last seen,
+     * so another person can never take the lock.
+     */
+    private Det rePick(List<Det> dets, int faceCount) {
+        if (dets == null || dets.isEmpty()) {
+            return null;
+        }
+        if (faceCount <= 1) {
+            return pick(dets);
+        }
+        for (int i = 0; i < dets.size(); i++) {
+            Det d = dets.get(i);
+            if (d == null) {
+                continue;
+            }
+            double mx = d.x + d.w / 2.0;
+            double my = d.y + d.h / 2.0;
+            boolean whereItWas = mx >= cx - (w / 2.0) && mx <= cx + (w / 2.0) && my >= cy - (h / 2.0) && my <= cy + (h / 2.0);
+            if (whereItWas) {
+                return d;
+            }
+        }
+        return null;
     }
 
     private static Det pick(List<Det> dets) {

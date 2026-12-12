@@ -31,11 +31,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long recStartedAt;
     private android.widget.Button btnSaveSpot;
     private android.widget.Button btnSpotBack;
-    private int otherFaceFrames;
-    private boolean otherFaceSpoken;
-    private long otherFaceSpokeAt;
-    private long otherFaceLastAt;
-    private boolean pendingOtherFaceSay;
+    private int faceCountNow;
+    private int faceCountPending;
+    private int faceCountFrames;
+    private int faceCountSpoken = -1;
+    private long faceCountSpokeAt;
+    private boolean pendingCountSay;
+    private String pendingCountText = "";
     private boolean spotCoaching;
     private long spotCoachingUntil;
     private String spotSpokenKey = "";
@@ -1083,7 +1085,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         append2.append(str3).append("\n");
         sb.append("Guidance for the current state: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
-        sb.append("Other faces: ").append(this.otherFaceFrames > 0 ? "someone else is in the frame now" : "none now").append(this.otherFaceLastAt == 0 ? "" : ", last seen " + secs(ageMs(uptimeMillis, this.otherFaceLastAt)) + " s ago").append(this.otherFaceSpokeAt == 0 ? "" : ", warned " + secs(ageMs(uptimeMillis, this.otherFaceSpokeAt)) + " s ago").append("\n");
+        sb.append("Faces in frame: ").append(this.faceCountNow).append(this.faceCountNow == 1 ? " (one face, the ordinary guidance applies)" : this.faceCountNow == 0 ? " (no face)" : " (the count is said when it changes)").append(this.faceCountSpokeAt == 0 ? "" : ", count last said " + secs(ageMs(uptimeMillis, this.faceCountSpokeAt)) + " s ago").append("\n");
         if (this.prefs.contains("spot_cx")) {
             sb.append("Saved spot: ").append(com.instinct.videorecorder.Talk.spotSavedWords(this.prefs.getFloat("spot_cx", 0.5f), this.prefs.getFloat("spot_cy", 0.45f), this.prefs.getFloat("spot_dist", 0.0f))).append(" saved on the ").append(this.prefs.getInt("spot_cam", this.facing) == 1 ? "front" : "back").append(" camera").append(this.spotCoaching ? ", following it now" : "").append("\n");
         } else {
@@ -1907,7 +1909,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
-        com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis);
+        int faceCount = countFaces(dets, 0.08d);
+        com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis, faceCount);
         this.lastMovePx = state.movedPx;
         noteMove(uptimeMillis, state.movedPx);
         boolean has = state.locked && state.w > 0.0d && state.missingMs < 400;
@@ -1927,23 +1930,21 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastFaceAt = uptimeMillis;
             this.lastFacePxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
         }
-        if (has) {
-            int others = com.instinct.videorecorder.Tracker.others(dets, bx, by, bwd, bhd, 0.08d);
-            if (others > 0) {
-                this.otherFaceFrames = java.lang.Math.min(5, this.otherFaceFrames + 1);
-                this.otherFaceLastAt = uptimeMillis;
-                if (this.otherFaceFrames >= 3 && !this.otherFaceSpoken && uptimeMillis - this.otherFaceSpokeAt > 15000L) {
-                    this.otherFaceSpoken = true;
-                    this.otherFaceSpokeAt = uptimeMillis;
-                    this.pendingOtherFaceSay = true;
-                    this.logEvent("second face in the frame");
-                }
-            } else {
-                this.otherFaceFrames = 0;
-                this.otherFaceSpoken = false;
-            }
+        this.faceCountNow = faceCount;
+        if (faceCount == this.faceCountPending) {
+            this.faceCountFrames++;
         } else {
-            this.otherFaceFrames = 0;
+            this.faceCountPending = faceCount;
+            this.faceCountFrames = 1;
+        }
+        if (this.faceCountFrames >= 3 && faceCount != this.faceCountSpoken) {
+            this.faceCountSpoken = faceCount;
+            if (faceCount >= 2 && uptimeMillis - this.faceCountSpokeAt > 2000L) {
+                this.faceCountSpokeAt = uptimeMillis;
+                this.pendingCountText = com.instinct.videorecorder.Talk.faceCountWords(faceCount);
+                this.pendingCountSay = true;
+                this.logEvent(this.pendingCountText);
+            }
         }
         if (this.spotCoaching) {
             if (uptimeMillis > this.spotCoachingUntil) {
@@ -2111,9 +2112,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
                     com.instinct.videorecorder.MainActivity.this.pendingSpotSay = false;
                     com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.MainActivity.this.pendingSpotText);
-                } else if (com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay) {
-                    com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay = false;
-                    com.instinct.videorecorder.MainActivity.this.sayQueued("Someone else is in the frame.");
+                } else if (com.instinct.videorecorder.MainActivity.this.pendingCountSay) {
+                    com.instinct.videorecorder.MainActivity.this.pendingCountSay = false;
+                    com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.MainActivity.this.pendingCountText);
                 }
             }
         });
@@ -2121,6 +2122,21 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
             this.analyseRecentIdx++;
         }
+    }
+
+    /** Faces big enough to be a person, not a photo on the wall. */
+    private static int countFaces(java.util.List<com.instinct.videorecorder.Tracker.Det> dets, double minWidth) {
+        if (dets == null) {
+            return 0;
+        }
+        int n = 0;
+        for (int i = 0; i < dets.size(); i++) {
+            com.instinct.videorecorder.Tracker.Det d = dets.get(i);
+            if (d != null && d.w >= minWidth) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private static int meanLumaRect(int[] iArr, int i, int i2, double d, double d2, double d3, double d4) {
