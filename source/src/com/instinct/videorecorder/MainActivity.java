@@ -162,6 +162,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private final com.instinct.videorecorder.Tracker tracker = new com.instinct.videorecorder.Tracker();
     private volatile long lastVerdictAt;
     private long lastSpeakAt;
+    private int lastSpeakChars;
     private int utterSeq;
     private int utterStarted;
     private java.lang.String spokenKey = "";
@@ -892,19 +893,38 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * walk back to a saved spot, the second-face warning, the camera report. Guidance is
      * never interrupted or replaced by any of these.
      */
+    private final java.util.ArrayDeque<java.lang.String> sayQueue = new java.util.ArrayDeque<>();
+
+    /**
+     * Puts a line in the queue for the next speech slot. It is not announced straight away:
+     * announcing on top of a guidance line is how the face count got lost before, because the
+     * screen reader takes one line at a time and drops the second.
+     */
     private void sayQueued(java.lang.String str) {
-        if (str == null) {
+        if (str == null || str.length() == 0) {
             return;
         }
-        this.status.setText(str);
-        this.lastSayAt = android.os.SystemClock.uptimeMillis();
-        this.utterSeq++;
-        java.lang.String id = "vr" + this.utterSeq;
-        android.speech.tts.TextToSpeech engine = this.tts;
-        if (!this.talkBackOn && this.ttsReady && engine != null) {
-            engine.speak(str, 1, null, id);
-        } else {
-            this.status.announceForAccessibility(str);
+        synchronized (this.sayQueue) {
+            if (this.sayQueue.size() >= 4) {
+                this.sayQueue.pollFirst();
+            }
+            this.sayQueue.addLast(str);
+        }
+    }
+
+    /** Takes the next queued line, or null when there is none. */
+    /** Roughly whether the last line is still being spoken, since the screen reader gives no callback. */
+    private boolean speechBusy(long now) {
+        long expected = 350L + (62L * this.lastSpeakChars);
+        if (expected > 15000L) {
+            expected = 15000L;
+        }
+        return now - this.lastSpeakAt < expected;
+    }
+
+    private java.lang.String takeQueued() {
+        synchronized (this.sayQueue) {
+            return this.sayQueue.pollFirst();
         }
     }
 
@@ -1275,6 +1295,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
+        if (!this.speechBusy(now)) {
+            java.lang.String idle = this.takeQueued();
+            if (idle != null) {
+                speak(idle, false);
+                return;
+            }
+        }
         if (now < this.quietUntil) {
             return;
         }
@@ -1300,6 +1327,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.status.setText(str);
         this.lastSpeakAt = android.os.SystemClock.uptimeMillis();
+        this.lastSpeakChars = str.length();
         this.lastSayAt = this.lastSpeakAt;
         this.utterSeq++;
         java.lang.String str2 = "vr" + this.utterSeq;
@@ -1331,6 +1359,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void maybeRepeat() {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        boolean haveQueued;
+        synchronized (this.sayQueue) {
+            haveQueued = !this.sayQueue.isEmpty();
+        }
+        if (haveQueued) {
+            if (!this.speechBusy(uptimeMillis)) {
+                java.lang.String queued = this.takeQueued();
+                if (queued != null) {
+                    speak(queued, false);
+                }
+            }
+            return;
+        }
         if (!this.cameraOpen || this.inResult || this.lastVerdictText == null) {
             return;
         }
@@ -1909,7 +1950,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
-        int faceCount = countFaces(dets, 0.08d);
+        int faceCount = countFaces(dets, 0.06d);
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis, faceCount);
         this.lastMovePx = state.movedPx;
         noteMove(uptimeMillis, state.movedPx);
@@ -1937,7 +1978,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.faceCountPending = faceCount;
             this.faceCountFrames = 1;
         }
-        if (this.faceCountFrames >= 3 && faceCount != this.faceCountSpoken) {
+        if (this.faceCountFrames >= 2 && faceCount != this.faceCountSpoken) {
             this.faceCountSpoken = faceCount;
             if (faceCount >= 2 && uptimeMillis - this.faceCountSpokeAt > 2000L) {
                 this.faceCountSpokeAt = uptimeMillis;
@@ -2026,20 +2067,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             } else if (d > -15.0d) {
                 this.yawState = 0;
             }
-            double d2 = meshNow.pitchRatio;
-            if (this.pitchState == 0) {
-                if (d2 > 1.0d) {
-                    this.pitchState = 1;
-                } else if (d2 < 0.6d) {
-                    this.pitchState = 2;
-                }
-            } else if (this.pitchState == 1) {
-                if (d2 < 0.9d) {
-                    this.pitchState = 0;
-                }
-            } else if (d2 > 0.7d) {
-                this.pitchState = 0;
-            }
+            this.pitchState = com.instinct.videorecorder.Talk.nextPitchState(this.pitchState, meshNow.pitchRatio);
             double abs = java.lang.Math.abs(meshNow.rollDeg);
             if (this.rollState == 0) {
                 if (abs > 12.0d) {
@@ -2088,6 +2116,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (segNow != null && segNow.ok && segNow.backlit) {
             extra = extra + " The light is behind you. Turn around.";
             extraKey = extraKey + "|backlit=yes";
+        }
+        if (com.instinct.videorecorder.Guide.centred(guide[0]) && extra.length() == 0) {
+            com.instinct.videorecorder.MpSeg.Reading segPerfect = this.lastSeg;
+            double distPerfect = (meshNow != null && meshNow.found) ? meshNow.distanceCm : 0.0d;
+            java.lang.String perfect = com.instinct.videorecorder.Talk.perfectLine(true, true, this.distState, distPerfect, segPerfect != null && segPerfect.ok, segPerfect != null && segPerfect.ok && segPerfect.backlit, this.darkState, faceCount);
+            if (perfect.length() > 0) {
+                extra = extra + perfect;
+                extraKey = extraKey + "|perfect=yes";
+            }
         }
         final java.lang.String key = guide[0] + extraKey;
         final java.lang.String text = extra.isEmpty() ? guide[1] : guide[1] + extra;

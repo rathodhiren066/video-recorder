@@ -363,4 +363,45 @@ public final class Talk {
         }
         return "";
     }
+
+    /**
+     * Chin state from the landmarker's forehead-to-eye over eye-to-chin ratio. The key holds
+     * the advice, so 1 means the chin is dropped and 2 means it is raised. The neutral band is
+     * wide on purpose: a relaxed face reads about 0.5 on this phone, and the old band
+     * (below 0.6 counted as chin up) told him to lower his chin every time he was doing
+     * nothing wrong.
+     */
+    public static int nextPitchState(int state, double ratio) {
+        if (state == 0) {
+            if (ratio > 1.20d) {
+                return 1;
+            }
+            if (ratio < 0.42d) {
+                return 2;
+            }
+            return 0;
+        }
+        if (state == 1) {
+            return ratio < 1.05d ? 0 : 1;
+        }
+        return ratio > 0.46d ? 0 : 2;
+    }
+
+    /**
+     * Said instead of the small corrections when nothing at all needs correcting: centred,
+     * head level, distance in the good band and measured, light good, and exactly one face in
+     * frame. Empty when anything is off.
+     */
+    public static String perfectLine(boolean centred, boolean noCorrections, int distState, double distCm, boolean lightOk, boolean backlit, boolean dark, int faces) {
+        if (!centred || !noCorrections || distState != 0 || distCm <= 0.0d) {
+            return "";
+        }
+        if (!lightOk || backlit || dark) {
+            return "";
+        }
+        if (faces != 1) {
+            return "";
+        }
+        return " Everything is right, hold steady.";
+    }
 }
