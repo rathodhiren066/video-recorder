@@ -606,12 +606,17 @@ public final class Lang {
         if (dist.length() > 0) {
             sb.append(", ").append(dist);
         }
-        if (lightMeasured) {
-            sb.append(backlit ? tr(", the light is behind you") : tr(", light is good"));
-        } else if (dark) {
+        // Same order as the English: the dark warning decides first, so the summary can never say
+        // the light is good while the warning is on.
+        if (dark) {
             sb.append(tr(", a little dark"));
-        } else {
+            if (lightMeasured && backlit) {
+                sb.append(tr(", the light is behind you"));
+            }
+        } else if (!lightMeasured) {
             sb.append(tr(", light not measured yet"));
+        } else {
+            sb.append(backlit ? tr(", the light is behind you") : tr(", light is good"));
         }
         if (yawState == 1) {
             sb.append(tr(", head turned to your left"));

@@ -128,12 +128,18 @@ public final class Talk {
         if (dist.length() > 0) {
             sb.append(", ").append(dist);
         }
-        if (lightMeasured) {
-            sb.append(backlit ? ", the light is behind you" : ", light is good");
-        } else if (dark) {
+        // The dark warning is the same verdict the guidance and the report use, so it decides here
+        // too. It used to be checked last, which let the summary say "light is good" while the
+        // dark warning was on - the same contradiction he caught between the tone and the centre.
+        if (dark) {
             sb.append(", a little dark");
-        } else {
+            if (lightMeasured && backlit) {
+                sb.append(", the light is behind you");
+            }
+        } else if (!lightMeasured) {
             sb.append(", light not measured yet");
+        } else {
+            sb.append(backlit ? ", the light is behind you" : ", light is good");
         }
         if (yawState == 1) {
             sb.append(", head turned to your left");
