@@ -555,48 +555,112 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
-    private void playCentredTone() {
-        if (this.toneBusy) {
-            return;
-        }
-        this.toneBusy = true;
+    /**
+     * The cue when the face comes to the centre.
+     *
+     * Two different sounds for two different jobs. Before recording it is a long steady tone
+     * that lasts exactly as long as the face stays centred, so he can frame himself by ear and
+     * it re-arms every time the face comes back. During a take it is the short two note chime,
+     * because a continuous tone would be recorded by the microphone.
+     */
+    private void centreCue() {
         this.centredTones++;
         this.buzzCentred();
-        new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.95
-            @Override // java.lang.Runnable
-            public void run() {
-                android.media.AudioTrack audioTrack = null;
-                try {
-                    int i = 44100;
-                    short[] centred = com.instinct.videorecorder.Chime.centred(i);
-                    audioTrack = new android.media.AudioTrack.Builder()
-                            .setAudioAttributes(new android.media.AudioAttributes.Builder()
-                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                            .setAudioFormat(new android.media.AudioFormat.Builder()
-                                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-                                    .setSampleRate(i)
-                                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
-                            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-                            .setBufferSizeInBytes(centred.length * 2)
-                            .build();
-                    audioTrack.write(centred, 0, centred.length);
-                    audioTrack.play();
-                    java.lang.Thread.sleep(((centred.length * 1000L) / i) + 80L);
-                } catch (java.lang.Throwable th) {
-                    android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "centred tone failed", th);
-                } finally {
-                    try {
-                        if (audioTrack != null) {
-                            audioTrack.stop();
-                            audioTrack.release();
-                        }
-                    } catch (java.lang.Throwable th2) {
-                    }
-                    com.instinct.videorecorder.MainActivity.this.toneBusy = false;
-                }
+        if (this.recording) {
+            playShortChime();
+        } else {
+            startBeep();
+        }
+    }
+
+    /** The short two note chime, played through one track that is reused every time. */
+    private void playShortChime() {
+        if (this.chimeBroken) {
+            return;
+        }
+        try {
+            if (this.chimeTrack == null) {
+                int sampleRate = 44100;
+                short[] data = com.instinct.videorecorder.Chime.centred(sampleRate);
+                this.chimeTrack = new android.media.AudioTrack.Builder()
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new android.media.AudioFormat.Builder()
+                                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(data.length * 2)
+                        .build();
+                this.chimeTrack.write(data, 0, data.length);
             }
-        }).start();
+            this.chimeTrack.stop();
+            this.chimeTrack.reloadStaticData();
+            this.chimeTrack.play();
+            final android.media.AudioTrack track = this.chimeTrack;
+            this.ui.postDelayed(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.98
+                @Override // java.lang.Runnable
+                public void run() {
+                    try {
+                        track.pause();
+                    } catch (java.lang.Throwable th) {
+                    }
+                }
+            }, 400L);
+        } catch (java.lang.Throwable th) {
+            this.chimeBroken = true;
+            android.util.Log.w(TAG, "centred chime failed", th);
+        }
+    }
+
+    /** The long framing tone: one hundred milliseconds of a steady note, looped without a seam. */
+    private void startBeep() {
+        if (this.beepBroken || this.beepOn || this.recording) {
+            return;
+        }
+        try {
+            if (this.beepTrack == null) {
+                int sampleRate = 44100;
+                int frames = sampleRate / 10;
+                short[] data = new short[frames];
+                for (int i = 0; i < frames; i++) {
+                    double value = java.lang.Math.sin(2.0d * java.lang.Math.PI * 660.0d * i / sampleRate) * 0.30d;
+                    data[i] = (short) java.lang.Math.round(value * 32767.0d);
+                }
+                this.beepTrack = new android.media.AudioTrack.Builder()
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new android.media.AudioFormat.Builder()
+                                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(frames * 2)
+                        .build();
+                this.beepTrack.write(data, 0, frames);
+            }
+            this.beepTrack.setLoopPoints(0, this.beepTrack.getBufferSizeInFrames(), -1);
+            this.beepTrack.play();
+            this.beepOn = true;
+        } catch (java.lang.Throwable th) {
+            this.beepBroken = true;
+            this.beepOn = false;
+            android.util.Log.w(TAG, "framing tone failed", th);
+        }
+    }
+
+    private void stopBeep() {
+        if (!this.beepOn || this.beepTrack == null) {
+            return;
+        }
+        this.beepOn = false;
+        try {
+            this.beepTrack.stop();
+            this.beepTrack.reloadStaticData();
+        } catch (java.lang.Throwable th) {
+        }
     }
 
     private synchronized void noteMove(long j, double d) {
@@ -948,6 +1012,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean lastTakePlayable;
     private int ttsInitError = 0;
     private long lastCentredAt;
+    private android.media.AudioTrack chimeTrack;
+    private android.media.AudioTrack beepTrack;
+    private boolean beepOn;
+    private boolean beepBroken;
+    private boolean chimeBroken;
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -1512,7 +1581,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (centred && !wasCentred) {
             this.centredEntries++;
             this.centredAnnounced++;
-            this.playCentredTone();
         }
         if (centred) {
             this.lastCentredAt = uptimeMillis;
@@ -2379,6 +2447,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 boolean centred = com.instinct.videorecorder.Guide.centred(key);
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
+                    com.instinct.videorecorder.MainActivity.this.centreCue();
+                } else if (!centred && com.instinct.videorecorder.MainActivity.this.centredNow) {
+                    com.instinct.videorecorder.MainActivity.this.stopBeep();
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
@@ -2600,6 +2671,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /* JADX INFO: Access modifiers changed from: private */
     public void startRecording() {
+        stopBeep();
         if (this.recording || this.cameraDevice == null || !this.sessionReady) {
             if (this.cameraDevice == null) {
                 say(com.instinct.videorecorder.Lang.tr("The camera is not on yet."));
@@ -2648,6 +2720,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /* JADX INFO: Access modifiers changed from: private */
     public void startRecorderNow() {
+        stopBeep();
         try {
             this.recorder.start();
             logEvent("recorder started");
@@ -2945,6 +3018,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     @Override // android.app.Activity
     protected void onPause() {
         super.onPause();
+        stopBeep();
         try {
             if (this.prefs != null && this.prefs.getBoolean("vibrate", true) != this.vibrateOn) {
                 this.prefs.edit().putBoolean("vibrate", this.vibrateOn).commit();
