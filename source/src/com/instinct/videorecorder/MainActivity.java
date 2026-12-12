@@ -301,6 +301,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (i < 0 || i >= REPEAT_SECONDS.length) {
             this.repeatIndex = 0;
         }
+        if (!sharedPreferences.getBoolean("guidance_v2", false)) {
+            this.repeatIndex = 0;
+            sharedPreferences.edit().putInt("repeat_index", 0).putBoolean("guidance_v2", true).apply();
+        }
         buildUi();
         this.ui.postDelayed(this.repeatTick, 1200L);
         new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.2
