@@ -72,6 +72,31 @@ public final class Tracker {
         return have && android.os.SystemClock.uptimeMillis() - lastSeenAt < COAST_LIMIT_MS;
     }
 
+    /**
+     * How many detected faces are not the one being followed. A detection counts as his when
+     * its centre falls inside the tracked box, so a slightly shifted detection of his own face
+     * is never mistaken for a second person.
+     */
+    public static int others(List<Det> dets, double x, double y, double w, double h, double minWidth) {
+        if (dets == null || w <= 0.0d || h <= 0.0d) {
+            return 0;
+        }
+        int n = 0;
+        for (int i = 0; i < dets.size(); i++) {
+            Det d = dets.get(i);
+            if (d == null || d.w < minWidth) {
+                continue;
+            }
+            double cx = d.x + d.w / 2.0;
+            double cy = d.y + d.h / 2.0;
+            boolean mine = cx >= x && cx <= x + w && cy >= y && cy <= y + h;
+            if (!mine) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     public synchronized State update(List<Det> dets, int frameW, int frameH, long now) {
         State st = new State();
         double dt = lastAt == 0 ? 0.12 : (now - lastAt) / 1000.0;

@@ -29,6 +29,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean cameraOpen;
     private java.io.File currentFile;
     private long recStartedAt;
+    private android.widget.Button btnSaveSpot;
+    private android.widget.Button btnSpotBack;
+    private int otherFaceFrames;
+    private boolean otherFaceSpoken;
+    private long otherFaceSpokeAt;
+    private long otherFaceLastAt;
+    private boolean pendingOtherFaceSay;
+    private boolean spotCoaching;
+    private long spotCoachingUntil;
+    private String spotSpokenKey = "";
+    private boolean pendingSpotSay;
+    private String pendingSpotText = "";
     private byte[] detectBuffer;
     private volatile boolean detectBusy;
     private long framesTotal;
@@ -670,6 +682,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
         });
         this.settingsPanel.addView(this.mirrorBox);
         this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
+        this.btnSaveSpot = addButton(this.recordPanel, "Save my good spot");
+        this.btnSpotBack = addButton(this.recordPanel, "Go back to my spot");
+        this.btnSaveSpot.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.3
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.saveSpot();
+            }
+        }));
+        this.btnSpotBack.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.4
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.spotBack();
+            }
+        }));
         this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
         this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
         this.btnStart = addButton(this.recordPanel, "Start recording");
@@ -819,6 +845,44 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /* JADX INFO: Access modifiers changed from: private */
     public void noteTouch() {
         this.quietUntil = android.os.SystemClock.uptimeMillis() + QUIET_AFTER_TOUCH;
+    }
+
+    /** Saves where and how far he is now, so he can be walked back to it later. */
+    private void saveSpot() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (this.lastFaceAt == 0 || now - this.lastFaceAt > 2500L) {
+            say("No face to save yet. Point the camera at your face, wait for the tone, then press Save my good spot again.");
+            return;
+        }
+        com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
+        double dist = (m != null && m.found) ? m.distanceCm : 0.0d;
+        this.prefs.edit()
+                .putFloat("spot_cx", (float) this.lastBestCx)
+                .putFloat("spot_cy", (float) this.lastBestCy)
+                .putFloat("spot_w", (float) this.lastBestW)
+                .putFloat("spot_dist", (float) dist)
+                .putInt("spot_cam", this.facing)
+                .apply();
+        logEvent("good spot saved");
+        say("Spot saved. " + com.instinct.videorecorder.Talk.spotSavedWords(this.lastBestCx, this.lastBestCy, dist));
+    }
+
+    /** Starts walking him back to the saved spot for thirty seconds. */
+    private void spotBack() {
+        if (!this.prefs.contains("spot_cx")) {
+            say("No spot saved yet. Press Save my good spot when the framing is good.");
+            return;
+        }
+        this.spotCoaching = true;
+        this.spotCoachingUntil = android.os.SystemClock.uptimeMillis() + 30000L;
+        this.spotSpokenKey = "";
+        logEvent("following the saved spot");
+        java.lang.String extra = "";
+        int cam = this.prefs.getInt("spot_cam", this.facing);
+        if (cam != this.facing) {
+            extra = " It was saved on the " + (cam == 1 ? "front" : "back") + " camera.";
+        }
+        say("Following your saved spot for 30 seconds." + extra);
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -998,6 +1062,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         append2.append(str3).append("\n");
         sb.append("Guidance for the current state: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
+        sb.append("Other faces: ").append(this.otherFaceFrames > 0 ? "someone else is in the frame now" : "none now").append(this.otherFaceLastAt == 0 ? "" : ", last seen " + secs(ageMs(uptimeMillis, this.otherFaceLastAt)) + " s ago").append(this.otherFaceSpokeAt == 0 ? "" : ", warned " + secs(ageMs(uptimeMillis, this.otherFaceSpokeAt)) + " s ago").append("\n");
+        if (this.prefs.contains("spot_cx")) {
+            sb.append("Saved spot: ").append(com.instinct.videorecorder.Talk.spotSavedWords(this.prefs.getFloat("spot_cx", 0.5f), this.prefs.getFloat("spot_cy", 0.45f), this.prefs.getFloat("spot_dist", 0.0f))).append(" saved on the ").append(this.prefs.getInt("spot_cam", this.facing) == 1 ? "front" : "back").append(" camera").append(this.spotCoaching ? ", following it now" : "").append("\n");
+        } else {
+            sb.append("Saved spot: none saved yet\n");
+        }
         sb.append("Recent events:\n");
         java.util.Iterator<java.lang.String> it = this.eventLog.iterator();
         while (it.hasNext()) {
@@ -1176,6 +1246,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.centredAnnounced++;
             this.playCentredTone();
         }
+        if (this.spotCoaching) {
+            return;
+        }
         speak(str2, true);
     }
 
@@ -1185,7 +1258,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now < this.quietUntil) {
+        if (now < this.quietUntil || this.spotCoaching) {
             return;
         }
         java.lang.String key = this.lastVerdictKey;
@@ -1839,6 +1912,55 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastFaceAt = uptimeMillis;
             this.lastFacePxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
         }
+        if (has) {
+            int others = com.instinct.videorecorder.Tracker.others(dets, bx, by, bwd, bhd, 0.08d);
+            if (others > 0) {
+                this.otherFaceFrames = java.lang.Math.min(5, this.otherFaceFrames + 1);
+                this.otherFaceLastAt = uptimeMillis;
+                if (this.otherFaceFrames >= 3 && !this.otherFaceSpoken && uptimeMillis - this.otherFaceSpokeAt > 15000L) {
+                    this.otherFaceSpoken = true;
+                    this.otherFaceSpokeAt = uptimeMillis;
+                    this.pendingOtherFaceSay = true;
+                    this.logEvent("second face in the frame");
+                }
+            } else {
+                this.otherFaceFrames = 0;
+                this.otherFaceSpoken = false;
+            }
+        } else {
+            this.otherFaceFrames = 0;
+        }
+        if (this.spotCoaching) {
+            if (uptimeMillis > this.spotCoachingUntil) {
+                this.spotCoaching = false;
+                this.pendingSpotText = "Stopped following your saved spot.";
+                this.pendingSpotSay = true;
+            } else if (has) {
+                double spotCx = this.prefs.getFloat("spot_cx", 0.5f);
+                double spotCy = this.prefs.getFloat("spot_cy", 0.45f);
+                double spotW = this.prefs.getFloat("spot_w", 0.3f);
+                double spotDist = this.prefs.getFloat("spot_dist", 0.0f);
+                double dx = (bx + (bwd / 2.0d)) - spotCx;
+                if (!this.mirrorBox.isChecked()) {
+                    dx = -dx;
+                }
+                double dy = (by + (bhd / 2.0d)) - spotCy;
+                com.instinct.videorecorder.MpFaceMesh.Mesh meshSpot = this.lastMesh;
+                double distNow = (meshSpot != null && meshSpot.found) ? meshSpot.distanceCm : 0.0d;
+                double sizeRatio = spotW > 0.01d ? bwd / spotW : 1.0d;
+                java.lang.String line = com.instinct.videorecorder.Talk.spotLine(dx, dy, sizeRatio, distNow, spotDist);
+                if (line.length() == 0) {
+                    this.spotCoaching = false;
+                    this.pendingSpotText = "You are back at your saved spot.";
+                    this.pendingSpotSay = true;
+                    this.logEvent("back at the saved spot");
+                } else if (!line.equals(this.spotSpokenKey)) {
+                    this.spotSpokenKey = line;
+                    this.pendingSpotText = line;
+                    this.pendingSpotSay = true;
+                }
+            }
+        }
         int centreLuma = bright != null ? centreLuma(bright, bw, bh) : 0;
         int boxLuma = (bright == null || !has) ? -1 : meanLumaRect(bright, bw, bh, bx, by, bwd, bhd);
         if (boxLuma >= 0) {
@@ -1970,6 +2092,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
+                if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
+                    com.instinct.videorecorder.MainActivity.this.pendingSpotSay = false;
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.pendingSpotText);
+                } else if (com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay) {
+                    com.instinct.videorecorder.MainActivity.this.pendingOtherFaceSay = false;
+                    com.instinct.videorecorder.MainActivity.this.say("Someone else is in the frame.");
+                }
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
             }
         });

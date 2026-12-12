@@ -266,4 +266,81 @@ public final class Talk {
         }
         return sb.toString();
     }
+
+    /** What the saved spot was, in words, said when he saves one. */
+    public static String spotSavedWords(double cx, double cy, double distCm) {
+        StringBuilder sb = new StringBuilder();
+        double dx = cx - 0.5d;
+        double dy = cy - 0.45d;
+        if (dx < -0.045d) {
+            sb.append("slightly left of centre");
+        } else if (dx > 0.045d) {
+            sb.append("slightly right of centre");
+        } else {
+            sb.append("across the middle");
+        }
+        if (dy < -0.05d) {
+            sb.append(", a little high");
+        } else if (dy > 0.05d) {
+            sb.append(", a little low");
+        }
+        if (distCm > 0.0d) {
+            sb.append(", ").append(distanceWords(distCm));
+        }
+        sb.append(".");
+        return sb.toString();
+    }
+
+    /**
+     * The way back to a saved spot, in the words he already knows from the guidance. Empty
+     * when he is close enough to call it matched.
+     */
+    public static String spotLine(double dx, double dy, double sizeRatio, double distNow, double distSaved) {
+        String horiz = "";
+        if (dx < -0.03d) {
+            horiz = "left";
+        } else if (dx > 0.03d) {
+            horiz = "right";
+        }
+        String vert = "";
+        if (dy > 0.04d) {
+            vert = "up";
+        } else if (dy < -0.04d) {
+            vert = "down";
+        }
+        String far = "";
+        if (distNow > 0.0d && distSaved > 0.0d) {
+            if (distNow > distSaved + 8.0d) {
+                far = "a little closer";
+            } else if (distNow < distSaved - 8.0d) {
+                far = "a little further back";
+            }
+        } else if (sizeRatio > 0.0d) {
+            if (sizeRatio < 0.92d) {
+                far = "a little closer";
+            } else if (sizeRatio > 1.08d) {
+                far = "a little further back";
+            }
+        }
+        StringBuilder move = new StringBuilder();
+        if (horiz.length() > 0) {
+            move.append(horiz);
+        }
+        if (vert.length() > 0) {
+            if (move.length() > 0) {
+                move.append(" and ");
+            }
+            move.append(vert);
+        }
+        if (move.length() > 0) {
+            if (far.length() > 0) {
+                return "Move " + move + " and " + far + ".";
+            }
+            return "Move " + move + ".";
+        }
+        if (far.length() > 0) {
+            return far.equals("a little closer") ? "Come a little closer." : "Move a little further back.";
+        }
+        return "";
+    }
 }
