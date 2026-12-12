@@ -2354,35 +2354,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
         Code decompiled incorrectly, please refer to instructions dump.
     */
     /**
-     * Whether the detector can be left out of this frame.
+     * Whether the detector can be left out of this frame. It never can, by his decision.
      *
-     * Once his face is locked and has been seen in the last 400 ms, and it is nowhere near an
-     * edge of the frame, the tracker already knows where it is: the detector would only confirm
-     * it. Leaving it out frees 20 to 30 ms on that frame, which is what pays for the pose work
-     * and takes heat out of a long take. The detector still runs at least once every third frame,
-     * the moment the lock is lost, and whenever the landmarker says the face has gone.
+     * Leaving it out saved only a few milliseconds once the fallback defect was gone, and it
+     * cost something he cares about more: the guidance, and with it the centre tone, was only
+     * recomputed on the frames the detector ran, so the tone could stop up to 400 ms after he
+     * left the centre. He asked for the tone to stop the instant the face leaves, with no delay
+     * at all. So every analysed frame now runs the detector and recomputes the guidance and the
+     * tone. The method stays as the single place that decision lives, and always answers no.
      */
     private boolean canSkipDetect(long now) {
-        if (!this.tracker.isLocked()) {
-            return false;
-        }
-        if (this.lastDetAt <= 0L || now - this.lastDetAt > 400L) {
-            return false;
-        }
-        com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
-        if (m != null && !m.found) {
-            return false;
-        }
-        double cx = this.lastBestCx;
-        double cy = this.lastBestCy;
-        double w = this.lastBestW;
-        if (w <= 0.0d) {
-            return false;
-        }
-        if (cx < 0.12d || cx > 0.88d || cy < 0.12d || cy > 0.88d || w > 0.6d) {
-            return false;
-        }
-        return this.frameSeq % 3 != 0;
+        return false;
     }
 
     /**
