@@ -525,9 +525,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /**
-     * One short tap when he lands in the centre, two stronger taps when something needs
-     * correcting. Different count, different length and different strength, so they are told
-     * apart by feel without looking.
+     * One short tap when the face comes to the centre, and nothing else at all.
+     *
+     * His words: vibrate when the face comes to the centre, do not buzz again and again. So the
+     * correction buzz is gone, and a brief wobble across the edge of the centre zone does not
+     * tap again: a tap needs the face to have been away from the centre for a while, which is
+     * what a real re-entry looks like.
      */
     private void buzzCentred() {
         if (!this.vibrateOn || this.vibrator == null || !this.vibrator.hasVibrator()) {
@@ -537,32 +540,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (now - this.lastBuzzAt < 400L) {
             return;
         }
+        if (this.lastCentredAt != 0L && now - this.lastCentredAt < 1500L) {
+            return;
+        }
         this.lastBuzzAt = now;
         try {
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 this.vibrator.vibrate(android.os.VibrationEffect.createOneShot(70L, 140));
             } else {
                 this.vibrator.vibrate(70L);
-            }
-        } catch (java.lang.Throwable th) {
-            android.util.Log.w(TAG, "vibration failed", th);
-        }
-    }
-
-    private void buzzCorrect() {
-        if (!this.vibrateOn || this.vibrator == null || !this.vibrator.hasVibrator()) {
-            return;
-        }
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - this.lastBuzzAt < 1200L) {
-            return;
-        }
-        this.lastBuzzAt = now;
-        try {
-            if (android.os.Build.VERSION.SDK_INT >= 26) {
-                this.vibrator.vibrate(android.os.VibrationEffect.createWaveform(new long[]{0L, 45L, 90L, 45L}, new int[]{0, 200, 0, 200}, -1));
-            } else {
-                this.vibrator.vibrate(new long[]{0L, 45L, 90L, 45L}, -1);
             }
         } catch (java.lang.Throwable th) {
             android.util.Log.w(TAG, "vibration failed", th);
@@ -779,7 +765,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.settingsPanel.addView(this.soundBox);
         android.widget.CheckBox vibrateCheck = new android.widget.CheckBox(this);
         this.vibrateBox = vibrateCheck;
-        trLabel(vibrateCheck, "Vibrate when centred and when correcting");
+        trLabel(vibrateCheck, "Vibrate once when the face comes to the centre");
         this.vibrateBox.setChecked(this.vibrateOn);
         this.vibrateBox.setTextColor(-1);
         this.vibrateBox.setTextSize(18.0f);
@@ -961,6 +947,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long lastDropMs = 0L;
     private boolean lastTakePlayable;
     private int ttsInitError = 0;
+    private long lastCentredAt;
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -1526,8 +1513,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.centredEntries++;
             this.centredAnnounced++;
             this.playCentredTone();
-        } else if (com.instinct.videorecorder.Talk.needsCorrection(str)) {
-            this.buzzCorrect();
+        }
+        if (centred) {
+            this.lastCentredAt = uptimeMillis;
         }
         speak(str2, true);
     }
