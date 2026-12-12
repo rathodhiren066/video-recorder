@@ -78,6 +78,9 @@ public final class Lang {
         p("too far away", "बहुत दूर", "બહુ દૂર");
         p("Guidance language. English is the default", "मार्गदर्शन की भाषा। डिफ़ॉल्ट अंग्रेज़ी है।", "માર્ગદર્શનની ભાષા. ડિફૉલ્ટ અંગ્રેજી છે.");
         p("Guidance will now be spoken in English.", "अब मार्गदर्शन अंग्रेज़ी में सुनाई देगा।", "હવે માર્ગદર્શન અંગ્રેજીમાં સંભળાશે.");
+        p("The face detector has stopped working. Guidance is slower and less accurate now. Please send the diagnostic report.",
+          "चेहरा पकड़ने वाला हिस्सा बंद हो गया है। अब मार्गदर्शन धीमा और कम सही है। कृपया जाँच रिपोर्ट भेजें।",
+          "ચહેરો પકડતો ભાગ બંધ થઈ ગયો છે. હવે માર્ગદર્શન ધીમું અને ઓછું સચોટ છે. કૃપા કરીને તપાસ રિપોર્ટ મોકલો.");
         p("Guidance will now be spoken in Hindi.", "अब मार्गदर्शन हिंदी में सुनाई देगा।", "હવે માર્ગદર્શન હિન્દીમાં સંભળાશે.");
         p("Guidance will now be spoken in Gujarati.", "अब मार्गदर्शन गुजराती में सुनाई देगा।", "હવે માર્ગદર્શન ગુજરાતીમાં સંભળાશે.");
         p("Guidance will keep speaking with no gap.", "मार्गदर्शन बिना रुके चलता रहेगा।", "માર્ગદર્શન વગર અટકે ચાલુ રહેશે.");

@@ -26,13 +26,17 @@ import java.util.List;
  */
 public final class MpFace {
     /**
-     * Full range on purpose: the short range model loses the face once the phone is more than
-     * a couple of metres away, which is exactly what happens when it is propped up on a table.
-     * The short range file stays in the app so it can be used again for close work without
-     * another download.
+     * Short range, which is the model this graph is configured for.
+     *
+     * The full range file (blaze_face_full_range.tflite, kept in assets) is not usable through
+     * this API as it stands: it carries no MediaPipe metadata, so the detector graph keeps the
+     * short range anchor count (896) while the model returns 2304 boxes, and every frame throws
+     * RET_CHECK (raw_box_tensor->shape().dims[1])==(num_boxes_). On his phone that made the app
+     * fall back to Haar at about 735 ms a frame. The long range job needs a model packaged with
+     * its metadata, or an explicit anchor configuration, and that is a separate build.
      */
-    public static final String MODEL = "blaze_face_full_range.tflite";
-    public static final String SHORT_RANGE_MODEL = "blaze_face_short_range.tflite";
+    public static final String MODEL = "blaze_face_short_range.tflite";
+    public static final String FULL_RANGE_MODEL = "blaze_face_full_range.tflite";
     private static final int WORK_WIDTH = 320;
 
     private FaceDetector detector;

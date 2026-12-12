@@ -940,6 +940,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private final java.util.ArrayList<java.lang.String> trKeys = new java.util.ArrayList<>();
     private android.widget.Spinner langSpinner;
     private boolean langListenerReady = false;
+    private volatile boolean detectorFailSaid = false;
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -2058,6 +2059,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.logEvent("advanced detector failed, falling back: " + th);
                 android.util.Log.w(TAG, "advanced detector failed", th);
                 dets = null;
+                if (!this.detectorFailSaid) {
+                    this.detectorFailSaid = true;
+                    runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.Lang.tr("The face detector has stopped working. Guidance is slower and less accurate now. Please send the diagnostic report."));
+                        }
+                    });
+                }
             }
         }
         if (dets == null) {
