@@ -25,7 +25,14 @@ import java.util.List;
  * upright coordinates (0..1), which is what the tracker and the guidance use.
  */
 public final class MpFace {
-    public static final String MODEL = "blaze_face_short_range.tflite";
+    /**
+     * Full range on purpose: the short range model loses the face once the phone is more than
+     * a couple of metres away, which is exactly what happens when it is propped up on a table.
+     * The short range file stays in the app so it can be used again for close work without
+     * another download.
+     */
+    public static final String MODEL = "blaze_face_full_range.tflite";
+    public static final String SHORT_RANGE_MODEL = "blaze_face_short_range.tflite";
     private static final int WORK_WIDTH = 320;
 
     private FaceDetector detector;
