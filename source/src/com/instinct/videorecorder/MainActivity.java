@@ -36,8 +36,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.Button btnSaveSpot;
     private android.widget.Button btnSpotBack;
     private int faceCountNow;
-    private int faceCountPending;
-    private int faceCountFrames;
     private int faceCountSpoken = -1;
     private long faceCountSpokeAt;
     private boolean pendingCountSay;
@@ -941,6 +939,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.Spinner langSpinner;
     private boolean langListenerReady = false;
     private volatile boolean detectorFailSaid = false;
+    private final com.instinct.videorecorder.CountGate countGate = new com.instinct.videorecorder.CountGate();
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -2157,20 +2156,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastFacePxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
         }
         this.faceCountNow = faceCount;
-        if (faceCount == this.faceCountPending) {
-            this.faceCountFrames++;
-        } else {
-            this.faceCountPending = faceCount;
-            this.faceCountFrames = 1;
-        }
-        if (this.faceCountFrames >= 2 && faceCount != this.faceCountSpoken) {
-            this.faceCountSpoken = faceCount;
-            if (faceCount >= 2 && uptimeMillis - this.faceCountSpokeAt > 2000L) {
-                this.faceCountSpokeAt = uptimeMillis;
-                this.pendingCountText = com.instinct.videorecorder.Talk.faceCountWords(faceCount);
-                this.pendingCountSay = true;
-                this.logEvent(this.pendingCountText);
-            }
+        int countToSay = this.countGate.step(faceCount, uptimeMillis);
+        this.faceCountSpoken = this.countGate.spoken();
+        this.faceCountSpokeAt = this.countGate.spokeAt();
+        if (countToSay >= 2) {
+            this.pendingCountText = com.instinct.videorecorder.Talk.faceCountWords(countToSay);
+            this.pendingCountSay = true;
+            this.logEvent(this.pendingCountText);
         }
         if (this.spotCoaching) {
             if (uptimeMillis > this.spotCoachingUntil) {
