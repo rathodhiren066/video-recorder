@@ -204,7 +204,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (z && com.instinct.videorecorder.MainActivity.this.recording && !com.instinct.videorecorder.MainActivity.this.frameStallWarned && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSayAt > 4000) {
                 com.instinct.videorecorder.MainActivity.this.frameStallWarned = true;
                 com.instinct.videorecorder.MainActivity.this.logEvent("picture frames stalled during recording");
-                com.instinct.videorecorder.MainActivity.this.say("Recording. The camera has stopped sending pictures, so guidance is paused.");
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Recording. The camera has stopped sending pictures, so guidance is paused."));
             }
             if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
                 com.instinct.videorecorder.MainActivity.access$3208(com.instinct.videorecorder.MainActivity.this);
@@ -226,7 +226,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 public void run() {
                     com.instinct.videorecorder.MainActivity.this.applyPreviewMirror();
                     com.instinct.videorecorder.MainActivity.this.updateUi();
-                    com.instinct.videorecorder.MainActivity.this.say("Camera ready. " + (com.instinct.videorecorder.MainActivity.this.facing == 1 ? "Front camera." : "Back camera.") + " " + com.instinct.videorecorder.MainActivity.this.qualityName(com.instinct.videorecorder.MainActivity.this.qualitySel) + ", " + pickProfile.videoFrameWidth + " by " + pickProfile.videoFrameHeight + ".");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Camera ready. ") + com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.facing == 1 ? "Front camera. " : "Back camera. ") + com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.qualityName(com.instinct.videorecorder.MainActivity.this.qualitySel)) + ", " + pickProfile.videoFrameWidth + " by " + pickProfile.videoFrameHeight + ".");
                 }
             });
         }
@@ -239,7 +239,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.21.2
                 @Override // java.lang.Runnable
                 public void run() {
-                    com.instinct.videorecorder.MainActivity.this.say("The camera was taken by another app. Double tap Switch camera to start it again.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("The camera was taken by another app. Double tap Switch camera to start it again."));
                 }
             });
         }
@@ -254,7 +254,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.21.3
                 @Override // java.lang.Runnable
                 public void run() {
-                    com.instinct.videorecorder.MainActivity.this.say("The camera could not start. Double tap Switch camera to try again.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("The camera could not start. Double tap Switch camera to try again."));
                 }
             });
         }
@@ -365,6 +365,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         android.content.SharedPreferences sharedPreferences = getSharedPreferences("vr", 0);
         this.prefs = sharedPreferences;
         this.vibrateOn = sharedPreferences.getBoolean("vibrate", true);
+        int langPref = sharedPreferences.getInt("lang", 0);
+        com.instinct.videorecorder.Lang.current = (langPref == com.instinct.videorecorder.Lang.HI || langPref == com.instinct.videorecorder.Lang.GU) ? langPref : com.instinct.videorecorder.Lang.EN;
         try {
             if (android.os.Build.VERSION.SDK_INT >= 31) {
                 android.os.VibratorManager vibratorManager = (android.os.VibratorManager) getSystemService("vibrator_manager");
@@ -675,13 +677,39 @@ public class MainActivity extends android.app.Activity implements android.view.S
         android.widget.LinearLayout linearLayout4 = new android.widget.LinearLayout(this);
         this.settingsPanel = linearLayout4;
         linearLayout4.setOrientation(1);
+        android.widget.TextView textView1 = new android.widget.TextView(this);
+        trLabel(textView1, "Guidance language");
+        textView1.setTextColor(-3355444);
+        textView1.setTextSize(16.0f);
+        this.settingsPanel.addView(textView1);
+        this.langSpinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter arrayAdapter0 = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, LANG_UI);
+        arrayAdapter0.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        this.langSpinner.setAdapter((android.widget.SpinnerAdapter) arrayAdapter0);
+        this.langSpinner.setSelection(com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.HI ? 1 : com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.GU ? 2 : 0);
+        this.langSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance language. English is the default"));
+        this.langSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.21
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                if (!com.instinct.videorecorder.MainActivity.this.langListenerReady) {
+                    return;
+                }
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                com.instinct.videorecorder.MainActivity.this.setLanguage(i);
+            }
+
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(android.widget.AdapterView<?> adapterView) {
+            }
+        });
+        this.settingsPanel.addView(this.langSpinner);
         android.widget.TextView textView2 = new android.widget.TextView(this);
-        textView2.setText("Quality");
+        trLabel(textView2, "Quality");
         textView2.setTextColor(-3355444);
         textView2.setTextSize(16.0f);
         this.settingsPanel.addView(textView2);
         this.quality = new android.widget.Spinner(this);
-        android.widget.ArrayAdapter arrayAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, new java.lang.String[]{"High, 1080p", "Medium, 720p", "Low, 480p"});
+        android.widget.ArrayAdapter arrayAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, trAll(QUALITY_UI));
         arrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         this.quality.setAdapter((android.widget.SpinnerAdapter) arrayAdapter);
         this.quality.setSelection(0);
@@ -689,6 +717,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.quality.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.3
             @Override // android.widget.AdapterView.OnItemSelectedListener
             public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                if (com.instinct.videorecorder.MainActivity.this.relabelling) {
+                    return;
+                }
                 com.instinct.videorecorder.MainActivity.this.qualitySel = i;
                 com.instinct.videorecorder.MainActivity.this.noteTouch();
             }
@@ -699,12 +730,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         });
         this.settingsPanel.addView(this.quality);
         android.widget.TextView textView3 = new android.widget.TextView(this);
-        textView3.setText("Guidance repeat speed");
+        trLabel(textView3, "Guidance repeat speed");
         textView3.setTextColor(-3355444);
         textView3.setTextSize(16.0f);
         this.settingsPanel.addView(textView3);
         this.repeatSpinner = new android.widget.Spinner(this);
-        android.widget.ArrayAdapter arrayAdapter2 = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, new java.lang.String[]{"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"});
+        android.widget.ArrayAdapter arrayAdapter2 = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, trAll(REPEAT_UI));
         arrayAdapter2.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         this.repeatSpinner.setAdapter((android.widget.SpinnerAdapter) arrayAdapter2);
         this.repeatSpinner.setSelection(this.repeatIndex);
@@ -712,11 +743,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.repeatSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.4
             @Override // android.widget.AdapterView.OnItemSelectedListener
             public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                if (com.instinct.videorecorder.MainActivity.this.relabelling) {
+                    return;
+                }
                 com.instinct.videorecorder.MainActivity.this.repeatIndex = i;
                 com.instinct.videorecorder.MainActivity.this.getSharedPreferences("vr", 0).edit().putInt("repeat_index", i).apply();
                 com.instinct.videorecorder.MainActivity.this.noteTouch();
                 com.instinct.videorecorder.MainActivity.this.quietUntil = android.os.SystemClock.uptimeMillis() + 400;
-                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.REPEAT_WORDS[i]);
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.REPEAT_WORDS[i]));
             }
 
             @Override // android.widget.AdapterView.OnItemSelectedListener
@@ -726,14 +760,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.settingsPanel.addView(this.repeatSpinner);
         android.widget.CheckBox checkBox = new android.widget.CheckBox(this);
         this.soundBox = checkBox;
-        checkBox.setText("Record sound");
+        trLabel(checkBox, "Record sound");
         this.soundBox.setChecked(true);
         this.soundBox.setTextColor(-1);
         this.soundBox.setTextSize(18.0f);
         this.settingsPanel.addView(this.soundBox);
         android.widget.CheckBox vibrateCheck = new android.widget.CheckBox(this);
         this.vibrateBox = vibrateCheck;
-        vibrateCheck.setText("Vibrate when centred and when correcting");
+        trLabel(vibrateCheck, "Vibrate when centred and when correcting");
         this.vibrateBox.setChecked(this.vibrateOn);
         this.vibrateBox.setTextColor(-1);
         this.vibrateBox.setTextSize(18.0f);
@@ -743,13 +777,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity mainActivity = com.instinct.videorecorder.MainActivity.this;
                 mainActivity.vibrateOn = mainActivity.vibrateBox.isChecked();
                 com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("vibrate", com.instinct.videorecorder.MainActivity.this.vibrateOn).apply();
-                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.vibrateOn ? "Vibration on." : "Vibration off.");
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.vibrateOn ? "Vibration on." : "Vibration off."));
             }
         });
         this.settingsPanel.addView(this.vibrateBox);
         android.widget.CheckBox checkBox2 = new android.widget.CheckBox(this);
         this.mirrorBox = checkBox2;
-        checkBox2.setText("Swap left and right");
+        trLabel(checkBox2, "Swap left and right");
         this.mirrorBox.setChecked(true);
         this.mirrorBox.setTextColor(-1);
         this.mirrorBox.setTextSize(18.0f);
@@ -846,7 +880,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.player.setOnCompletionListener(new android.media.MediaPlayer.OnCompletionListener() { // from class: com.instinct.videorecorder.MainActivity.13
             @Override // android.media.MediaPlayer.OnCompletionListener
             public void onCompletion(android.media.MediaPlayer mediaPlayer) {
-                com.instinct.videorecorder.MainActivity.this.say("Playback finished.");
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Playback finished."));
             }
         });
         this.resultPanel.addView(this.player);
@@ -857,9 +891,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             public void onClick(android.view.View view) {
                 try {
                     com.instinct.videorecorder.MainActivity.this.player.start();
-                    com.instinct.videorecorder.MainActivity.this.say("Playing.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Playing."));
                 } catch (java.lang.Exception e) {
-                    com.instinct.videorecorder.MainActivity.this.say("The recording could not be played.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("The recording could not be played."));
                 }
             }
         }));
@@ -870,7 +904,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             public void onClick(android.view.View view) {
                 try {
                     com.instinct.videorecorder.MainActivity.this.player.pause();
-                    com.instinct.videorecorder.MainActivity.this.say("Playback paused.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Playback paused."));
                 } catch (java.lang.Exception e) {
                 }
             }
@@ -898,12 +932,73 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }));
         setContentView(this.root);
+        this.langListenerReady = true;
         updateUi();
+    }
+
+    private final java.util.ArrayList<android.widget.TextView> trViews = new java.util.ArrayList<>();
+    private final java.util.ArrayList<java.lang.String> trKeys = new java.util.ArrayList<>();
+    private android.widget.Spinner langSpinner;
+    private boolean langListenerReady = false;
+    private boolean relabelling = false;
+    static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
+    static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
+    static final java.lang.String[] LANG_UI = {"English", "\u0939\u093f\u0928\u094d\u0926\u0940", "\u0a97\u0ac1\u0a9c\u0ab0\u0abe\u0aa4\u0ac0"};
+
+    private void trLabel(android.widget.TextView textView, java.lang.String str) {
+        textView.setText(com.instinct.videorecorder.Lang.tr(str));
+        this.trViews.add(textView);
+        this.trKeys.add(str);
+    }
+
+    private java.lang.String[] trAll(java.lang.String[] strArr) {
+        java.lang.String[] out = new java.lang.String[strArr.length];
+        for (int i = 0; i < strArr.length; i++) {
+            out[i] = com.instinct.videorecorder.Lang.tr(strArr[i]);
+        }
+        return out;
+    }
+
+    private void rebuildSpinner(android.widget.Spinner spinner, java.lang.String[] strArr) {
+        if (spinner == null) {
+            return;
+        }
+        int selectedItemPosition = spinner.getSelectedItemPosition();
+        android.widget.ArrayAdapter arrayAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, trAll(strArr));
+        arrayAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter((android.widget.SpinnerAdapter) arrayAdapter);
+        if (selectedItemPosition >= 0) {
+            spinner.setSelection(selectedItemPosition);
+        }
+    }
+
+    private void relabel() {
+        this.relabelling = true;
+        for (int i = 0; i < this.trViews.size(); i++) {
+            this.trViews.get(i).setText(com.instinct.videorecorder.Lang.tr(this.trKeys.get(i)));
+        }
+        rebuildSpinner(this.quality, QUALITY_UI);
+        rebuildSpinner(this.repeatSpinner, REPEAT_UI);
+        this.relabelling = false;
+        updateUi();
+    }
+
+    private void setLanguage(int i) {
+        int i2 = i == 1 ? com.instinct.videorecorder.Lang.HI : i == 2 ? com.instinct.videorecorder.Lang.GU : com.instinct.videorecorder.Lang.EN;
+        if (i2 == com.instinct.videorecorder.Lang.current) {
+            return;
+        }
+        com.instinct.videorecorder.Lang.current = i2;
+        this.prefs.edit().putInt("lang", i2).apply();
+        relabel();
+        this.lastGuideText = null;
+        this.lastVerdictText = null;
+        say(com.instinct.videorecorder.Lang.tr(i2 == com.instinct.videorecorder.Lang.HI ? "Guidance will now be spoken in Hindi." : i2 == com.instinct.videorecorder.Lang.GU ? "Guidance will now be spoken in Gujarati." : "Guidance will now be spoken in English."));
     }
 
     private android.widget.Button addButton(android.widget.LinearLayout linearLayout, java.lang.String str) {
         android.widget.Button button = new android.widget.Button(this);
-        button.setText(str);
+        trLabel(button, str);
         button.setTextSize(18.0f);
         button.setAllCaps(false);
         android.widget.LinearLayout.LayoutParams layoutParams = new android.widget.LinearLayout.LayoutParams(-1, dp(60));
@@ -931,7 +1026,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private void saveSpot() {
         long now = android.os.SystemClock.uptimeMillis();
         if (this.lastFaceAt == 0 || now - this.lastFaceAt > 2500L) {
-            say("No face to save yet. Point the camera at your face, wait for the tone, then press Save my good spot again.");
+            say(com.instinct.videorecorder.Lang.tr("No face to save yet. Point the camera at your face, wait for the tone, then press Save my good spot again."));
             return;
         }
         com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
@@ -944,13 +1039,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .putInt("spot_cam", this.facing)
                 .apply();
         logEvent("good spot saved");
-        say("Spot saved. " + com.instinct.videorecorder.Talk.spotSavedWords(this.lastBestCx, this.lastBestCy, dist));
+        say(com.instinct.videorecorder.Lang.tr("Spot saved. ") + com.instinct.videorecorder.Talk.spotSavedWords(this.lastBestCx, this.lastBestCy, dist));
     }
 
     /** Starts walking him back to the saved spot for thirty seconds. */
     private void spotBack() {
         if (!this.prefs.contains("spot_cx")) {
-            say("No spot saved yet. Press Save my good spot when the framing is good.");
+            say(com.instinct.videorecorder.Lang.tr("No spot saved yet. Press Save my good spot when the framing is good."));
             return;
         }
         this.spotCoaching = true;
@@ -960,9 +1055,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         java.lang.String extra = "";
         int cam = this.prefs.getInt("spot_cam", this.facing);
         if (cam != this.facing) {
-            extra = " It was saved on the " + (cam == 1 ? "front" : "back") + " camera.";
+            extra = com.instinct.videorecorder.Lang.tr(cam == 1 ? " It was saved on the front camera." : " It was saved on the back camera.");
         }
-        say("Following your saved spot for 30 seconds." + extra);
+        say(com.instinct.videorecorder.Lang.tr("Following your saved spot for 30 seconds.") + extra);
     }
 
     /**
@@ -1212,10 +1307,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             intent.putExtra("android.intent.extra.TEXT", str);
             startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            say("Report ready. Choose WhatsApp to send it.");
+            say(com.instinct.videorecorder.Lang.tr("Report ready. Choose WhatsApp to send it."));
         } catch (java.lang.Throwable th2) {
             android.util.Log.w(TAG, "share report failed", th2);
-            say("The share sheet could not open.");
+            say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
         }
     }
 
@@ -1335,7 +1430,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append("Guidance: ").append(this.lastVerdictText == null ? "none yet." : this.lastVerdictText);
             sayQueued(sb.toString());
         } catch (java.lang.Throwable th) {
-            sayQueued("The camera report could not be read.");
+            sayQueued(com.instinct.videorecorder.Lang.tr("The camera report could not be read."));
         }
     }
 
@@ -1515,9 +1610,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     public java.lang.String repeatText() {
         if (("none".equals(this.lastVerdictKey) || "dark".equals(this.lastVerdictKey)) && this.repeatCount % 2 == 1) {
             if ("dark".equals(this.lastVerdictKey)) {
-                return "Still too dark. Turn on a light, or move near a window.";
+                return com.instinct.videorecorder.Lang.tr("Still too dark. Turn on a light, or move near a window.");
             }
-            return "Still no face in view. Try moving closer, and check that the light is on your face.";
+            return com.instinct.videorecorder.Lang.tr("Still no face in view. Try moving closer, and check that the light is on your face.");
         }
         return this.lastVerdictText;
     }
@@ -1538,7 +1633,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (hasPermissions()) {
                 openCamera();
             } else {
-                say("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone.");
+                say(com.instinct.videorecorder.Lang.tr("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone."));
             }
         }
     }
@@ -1658,7 +1753,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             findCameraId = findCameraId(0);
         }
         if (findCameraId < 0) {
-            say("No camera was found on this phone.");
+            say(com.instinct.videorecorder.Lang.tr("No camera was found on this phone."));
             return;
         }
         this.cameraId = findCameraId;
@@ -1691,10 +1786,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             newInstance.setOnImageAvailableListener(this.imageListener, bgHandler());
             this.cameraManager.openCamera(this.cameraIdStr, this.deviceCallback, bgHandler());
         } catch (java.lang.SecurityException e) {
-            say("The camera needs permission. Allow camera and microphone, then try again.");
+            say(com.instinct.videorecorder.Lang.tr("The camera needs permission. Allow camera and microphone, then try again."));
         } catch (java.lang.Exception e2) {
             android.util.Log.w(TAG, "camera open failed", e2);
-            say("The camera could not start. Double tap Switch camera to try again.");
+            say(com.instinct.videorecorder.Lang.tr("The camera could not start. Double tap Switch camera to try again."));
         }
     }
 
@@ -1771,7 +1866,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                                 com.instinct.videorecorder.MainActivity.this.safeReleaseRecorder();
                                 com.instinct.videorecorder.MainActivity.this.recorderSurface = null;
                                 com.instinct.videorecorder.MainActivity.this.createSession(false);
-                                com.instinct.videorecorder.MainActivity.this.say("Recording could not start. Double tap Start recording to try again.");
+                                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Recording could not start. Double tap Start recording to try again."));
                             }
                         });
                     }
@@ -2207,7 +2302,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         final java.lang.String key = guide[0] + extraKey;
-        final java.lang.String text = extra.isEmpty() ? guide[1] : guide[1] + extra;
+        java.lang.String englishText = extra.isEmpty() ? guide[1] : guide[1] + extra;
+        java.lang.String translatedText = com.instinct.videorecorder.Lang.buildGuidance(key);
+        final java.lang.String text = translatedText != null ? translatedText : englishText;
         final boolean changed = true ^ key.equals(this.lastVerdictKey);
         this.lastVerdictKey = key;
         this.lastVerdictText = text;
@@ -2356,7 +2453,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     public void startRecording() {
         if (this.recording || this.cameraDevice == null || !this.sessionReady) {
             if (this.cameraDevice == null) {
-                say("The camera is not on yet.");
+                say(com.instinct.videorecorder.Lang.tr("The camera is not on yet."));
                 return;
             }
             return;
@@ -2387,7 +2484,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingRecordStart = false;
             safeReleaseRecorder();
             this.recorderSurface = null;
-            say("Recording could not start. Double tap Start recording to try again.");
+            say(com.instinct.videorecorder.Lang.tr("Recording could not start. Double tap Start recording to try again."));
         }
     }
 
@@ -2404,7 +2501,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 @Override // java.lang.Runnable
                 public void run() {
                     com.instinct.videorecorder.MainActivity.this.updateUi();
-                    com.instinct.videorecorder.MainActivity.this.say("Recording.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Recording."));
                 }
             });
         } catch (java.lang.Exception e) {
@@ -2416,7 +2513,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.safeReleaseRecorder();
                     com.instinct.videorecorder.MainActivity.this.recorderSurface = null;
                     com.instinct.videorecorder.MainActivity.this.createSession(false);
-                    com.instinct.videorecorder.MainActivity.this.say("Recording could not start. Double tap Start recording to try again.");
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("Recording could not start. Double tap Start recording to try again."));
                 }
             });
         }
@@ -2432,16 +2529,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (!this.paused) {
                 mediaRecorder.pause();
                 this.paused = true;
-                say("Paused.");
+                say(com.instinct.videorecorder.Lang.tr("Paused."));
             } else {
                 mediaRecorder.resume();
                 this.paused = false;
-                say("Recording.");
+                say(com.instinct.videorecorder.Lang.tr("Recording."));
             }
             updateUi();
         } catch (java.lang.Exception e) {
             android.util.Log.w(TAG, "pause failed", e);
-            say("Pause is not supported on this phone.");
+            say(com.instinct.videorecorder.Lang.tr("Pause is not supported on this phone."));
         }
     }
 
@@ -2477,11 +2574,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             this.currentFile = null;
             updateUi();
-            say("Nothing was recorded. Double tap Start recording to try again.");
+            say(com.instinct.videorecorder.Lang.tr("Nothing was recorded. Double tap Start recording to try again."));
             return;
         }
         showResult();
-        say("Recording saved in the app. Choose Save video to phone, or Share video.");
+        say(com.instinct.videorecorder.Lang.tr("Recording saved in the app. Choose Save video to phone, or Share video."));
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -2533,11 +2630,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     public android.net.Uri saveToGallery() {
         java.io.File file = this.currentFile;
         if (file == null || !file.exists()) {
-            say("There is no video to save.");
+            say(com.instinct.videorecorder.Lang.tr("There is no video to save."));
             return null;
         }
         if (this.savedUri != null) {
-            say("The video is already saved in Movies, Video Recorder.");
+            say(com.instinct.videorecorder.Lang.tr("The video is already saved in Movies, Video Recorder."));
             return this.savedUri;
         }
         java.lang.String name = this.currentFile.getName();
@@ -2550,7 +2647,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 contentValues.put("is_pending", (java.lang.Integer) 1);
                 android.net.Uri insert = getContentResolver().insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues);
                 if (insert == null) {
-                    say("The video could not be saved.");
+                    say(com.instinct.videorecorder.Lang.tr("The video could not be saved."));
                     return null;
                 }
                 copy(new java.io.FileInputStream(this.currentFile), getContentResolver().openOutputStream(insert));
@@ -2571,11 +2668,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 contentValues3.put("title", name);
                 this.savedUri = getContentResolver().insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, contentValues3);
             }
-            say("Saved. The video is in Movies, Video Recorder.");
+            say(com.instinct.videorecorder.Lang.tr("Saved. The video is in Movies, Video Recorder."));
             return this.savedUri;
         } catch (java.lang.Exception e) {
             android.util.Log.w(TAG, "save failed", e);
-            say("The video could not be saved.");
+            say(com.instinct.videorecorder.Lang.tr("The video could not be saved."));
             return null;
         }
     }
@@ -2615,10 +2712,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             intent.putExtra("android.intent.extra.STREAM", this.savedUri);
             intent.addFlags(1);
             startActivity(android.content.Intent.createChooser(intent, "Share video"));
-            say("Choose where to share the video.");
+            say(com.instinct.videorecorder.Lang.tr("Choose where to share the video."));
         } catch (java.lang.Exception e) {
             android.util.Log.w(TAG, "share failed", e);
-            say("Sharing did not open.");
+            say(com.instinct.videorecorder.Lang.tr("Sharing did not open."));
         }
     }
 
@@ -2630,9 +2727,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         button.setEnabled(this.cameraOpen && !this.recording);
         this.btnFlip.setEnabled(!this.recording);
-        this.btnFlip.setText(this.facing == 1 ? "Switch to back camera" : "Switch to front camera");
+        this.btnFlip.setText(com.instinct.videorecorder.Lang.tr(this.facing == 1 ? "Switch to back camera" : "Switch to front camera"));
         this.btnPause.setEnabled(this.recording);
-        this.btnPause.setText(this.paused ? "Resume recording" : "Pause recording");
+        this.btnPause.setText(com.instinct.videorecorder.Lang.tr(this.paused ? "Resume recording" : "Pause recording"));
         this.btnStop.setEnabled(this.recording);
         this.btnWhere.setEnabled(true);
         android.widget.Button button2 = this.btnDiagnose;

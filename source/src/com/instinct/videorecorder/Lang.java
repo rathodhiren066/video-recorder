@@ -1,0 +1,619 @@
+package com.instinct.videorecorder;
+
+/**
+ * The spoken language. English is the default and is returned untouched, so the wording he
+ * approved never changes. Hindi and Gujarati are complete translations of every spoken line;
+ * the diagnostic report itself stays in English so it can be read by whoever is helping.
+ */
+public final class Lang {
+    public static final int EN = 0;
+    public static final int HI = 1;
+    public static final int GU = 2;
+
+    public static volatile int current = EN;
+
+    public static String name(int lang) {
+        if (lang == HI) {
+            return "हिंदी";
+        }
+        if (lang == GU) {
+            return "ગુજરાતી";
+        }
+        return "English";
+    }
+
+    private static final java.util.HashMap<String, String> HI_MAP = new java.util.HashMap<>();
+    private static final java.util.HashMap<String, String> GU_MAP = new java.util.HashMap<>();
+
+    /** Translates a whole sentence. Unknown sentences fall back to English rather than silence. */
+    public static String tr(String en) {
+        if (en == null || current == EN) {
+            return en;
+        }
+        String out = (current == HI ? HI_MAP : GU_MAP).get(en);
+        return out == null ? en : out;
+    }
+
+    private static void p(String en, String hi, String gu) {
+        HI_MAP.put(en, hi);
+        GU_MAP.put(en, gu);
+    }
+
+    static {
+        // ---- guidance that comes from the state machine
+        p("Getting the camera ready. One moment.",
+          "कैमरा तैयार हो रहा है। एक पल रुकिए।",
+          "કૅમેરો તૈયાર થાય છે. એક ક્ષણ થોભો.");
+        p("It is too dark to see your face. Move to a brighter place, or turn on a light.",
+          "इतना अंधेरा है कि आपका चेहरा दिख नहीं रहा। किसी उजली जगह जाएँ, या लाइट जलाएँ।",
+          "એટલો અંધારો છે કે તમારો ચહેરો દેખાતો નથી. ઉજ્જવળ જગ્યાએ જાઓ, અથવા લાઇટ ચાલુ કરો.");
+        p("No face in view. Point the camera at your face, and check that the light is on your face.",
+          "चेहरा नहीं दिख रहा। कैमरा अपने चेहरे की ओर करें, और देखें कि रोशनी चेहरे पर पड़ रही है।",
+          "ચહેરો દેખાતો નથી. કૅમેરો તમારા ચહેરા તરફ રાખો, અને જુઓ કે પ્રકાશ ચહેરા પર પડે છે.");
+        p("Still too dark. Turn on a light, or move near a window.",
+          "अब भी अंधेरा है। लाइट जलाएँ, या खिड़की के पास जाएँ।",
+          "હજી પણ અંધારું છે. લાઇટ ચાલુ કરો, અથવા બારી પાસે જાઓ.");
+        p("Still no face in view. Try moving closer, and check that the light is on your face.",
+          "अब भी चेहरा नहीं दिख रहा। थोड़ा पास आएँ, और देखें कि रोशनी चेहरे पर पड़ रही है।",
+          "હજી પણ ચહેરો દેખાતો નથી. થોડા નજીક આવો, અને જુઓ કે પ્રકાશ ચહેરા પર પડે છે.");
+        p(" Turn your head right.", " सिर दाईं ओर घुमाएँ।", " માથું જમણી બાજુ ફેરવો.");
+        p(" Turn your head left.", " सिर बाईं ओर घुमाएँ।", " માથું ડાબી બાજુ ફેરવો.");
+        p(" Chin up a little.", " ठुड्डी थोड़ी ऊपर करें।", " ઠોડી થોડી ઉપર કરો.");
+        p(" Chin down a little.", " ठुड्डी थोड़ी नीचे करें।", " ઠોડી થોડી નીચે કરો.");
+        p(" Keep your head straight.", " सिर सीधा रखें।", " માથું સીધું રાખો.");
+        p(" The light is behind you. Turn around.",
+          " रोशनी आपके पीछे से आ रही है। घूम जाएँ।",
+          " પ્રકાશ તમારી પાછળથી આવે છે. ફરી જાઓ.");
+        p(" Everything is right, hold steady.", " सब कुछ सही है, स्थिर रहें।", " બધું બરાબર છે, સ્થિર રહો.");
+        p(" Come a little closer.", " थोड़ा पास आएँ।", " થોડું નજીક આવો.");
+        p(" A little further back.", " थोड़ा पीछे जाएँ।", " થોડું પાછળ જાઓ.");
+        p("Move a little further back.", "थोड़ा और पीछे जाएँ।", "થોડું વધુ પાછળ જાઓ.");
+        p("Come a little closer.", "थोड़ा पास आएँ।", "થોડું નજીક આવો.");
+        p("Come much closer.", "और पास आएँ।", "વધુ નજીક આવો.");
+        p("A little further back.", "थोड़ा पीछे जाएँ।", "થોડું પાછળ જાઓ.");
+        p(" The light on your face is low. Move somewhere brighter.",
+          " आपके चेहरे पर रोशनी कम है। किसी उजली जगह पर जाएँ।",
+          " તમારા ચહેરા પર પ્રકાશ ઓછો છે. વધુ ઉજ્જવળ જગ્યાએ જાઓ.");
+        p("too close", "बहुत पास", "બહુ નજીક");
+        p("too far away", "बहुत दूर", "બહુ દૂર");
+        p("Guidance language. English is the default", "मार्गदर्शन की भाषा। डिफ़ॉल्ट अंग्रेज़ी है।", "માર્ગદર્શનની ભાષા. ડિફૉલ્ટ અંગ્રેજી છે.");
+        p("Guidance will now be spoken in English.", "अब मार्गदर्शन अंग्रेज़ी में सुनाई देगा।", "હવે માર્ગદર્શન અંગ્રેજીમાં સંભળાશે.");
+        p("Guidance will now be spoken in Hindi.", "अब मार्गदर्शन हिंदी में सुनाई देगा।", "હવે માર્ગદર્શન હિન્દીમાં સંભળાશે.");
+        p("Guidance will now be spoken in Gujarati.", "अब मार्गदर्शन गुजराती में सुनाई देगा।", "હવે માર્ગદર્શન ગુજરાતીમાં સંભળાશે.");
+        p("Guidance will keep speaking with no gap.", "मार्गदर्शन बिना रुके चलता रहेगा।", "માર્ગદર્શન વગર અટકે ચાલુ રહેશે.");
+        p("Guidance will repeat every 1 second.", "मार्गदर्शन हर एक सेकंड दोहराया जाएगा।", "માર્ગદર્શન દર એક સેકન્ડે પુનરાવર્તન થશે.");
+        p("Guidance will repeat every 2 seconds.", "मार्गदर्शन हर दो सेकंड दोहराया जाएगा।", "માર્ગદર્શન દર બે સેકંડે પુનરાવર્તન થશે.");
+        p("Guidance will repeat every 4 seconds.", "मार्गदर्शन हर चार सेकंड दोहराया जाएगा.", "માર્ગદર્શન દર ચાર સેકંડે પુનરાવર્તન થશે.");
+
+        // ---- the status sentence pieces
+        p("Centred", "बीच में", "વચ્ચે");
+        p("Not centred, ", "बीच में नहीं, ", "વચ્ચે નથી, ");
+        p(" and ", " और ", " અને ");
+        p(", light is good", ", रोशनी ठीक है", ", પ્રકાશ બરાબર છે");
+        p(", the light is behind you", ", रोशनी पीछे से आ रही है", ", પ્રકાશ પાછળથી આવે છે");
+        p(", a little dark", ", थोड़ा अंधेरा है", ", થોડું અંધારું છે");
+        p(", light not measured yet", ", रोशनी अभी नापी नहीं गई", ", પ્રકાશ હજી માપ્યો નથી");
+        p(", head straight", ", सिर सीधा है", ", માથું સીધું છે");
+        p(", head turned to your left", ", सिर बाईं ओर मुड़ा है", ", માથું ડાબી બાજુ ફરેલું છે");
+        p(", head turned to your right", ", सिर दाईं ओर मुड़ा है", ", માથું જમણી બાજુ ફરેલું છે");
+        p(", chin down a little", ", ठुड्डी थोड़ी नीचे है", ", ઠોડી થોડી નીચે છે");
+        p(", chin up a little", ", ठुड्डी थोड़ी ऊपर है", ", ઠોડી થોડી ઉપર છે");
+        p(", head tilted", ", सिर तिरछा है", ", માથું તિરછું છે");
+        p(", a bit far, ", ", थोड़ा दूर, ", ", થોડું દૂર, ");
+        p(", quite close, ", ", काफ़ी पास, ", ", એકદમ નજીક, ");
+        p(", too far away", ", बहुत दूर है", ", બહુ દૂર છે");
+        p(", too close", ", बहुत पास है", ", બહુ નજીક છે");
+
+        // ---- distance in words
+        p("very close, about a quarter of a metre away", "बहुत पास, लगभग चौथाई मीटर दूर", "બહુ નજીક, લગભગ ચોથા ભાગનું મીટર દૂર");
+        p("about a third of a metre away", "लगभग एक तिहाई मीटर दूर", "લગભગ ત્રીજા ભાગનું મીટર દૂર");
+        p("about half a metre away", "लगभग आधा मीटर दूर", "લગભગ અડધો મીટર દૂર");
+        p("about three quarters of a metre away", "लगभग पौना मीटर दूर", "લગભગ પોણો મીટર દૂર");
+        p("about a metre away", "लगभग एक मीटर दूर", "લગભગ એક મીટર દૂર");
+        p("more than a metre away", "एक मीटर से ज़्यादा दूर", "એક મીટરથી વધુ દૂર");
+        p("a bit far, ", "थोड़ा दूर, ", "થોડું દૂર, ");
+        p("quite close, ", "काफ़ी पास, ", "એકદમ નજીક, ");
+
+        // ---- faces in the frame
+        p("Two faces in the frame.", "फ्रेम में दो चेहरे हैं।", "ફ્રેમમાં બે ચહેરા છે.");
+        p("Three faces in the frame.", "फ्रेम में तीन चेहरे हैं।", "ફ્રેમમાં ત્રણ ચહેરા છે.");
+        p("Four faces in the frame.", "फ्रेम में चार चेहरे हैं।", "ફ્રેમમાં ચાર ચહેરા છે.");
+        p("Five faces in the frame.", "फ्रेम में पाँच चेहरे हैं।", "ફ્રેમમાં પાંચ ચહેરા છે.");
+        p("More than five faces in the frame.", "फ्रेम में पाँच से ज़्यादा चेहरे हैं।", "ફ્રેમમાં પાંચથી વધુ ચહેરા છે.");
+
+        // ---- the saved spot
+        p("across the middle", "बीच में", "વચ્ચે");
+        p("slightly left of centre", "बीच से थोड़ा बाईं ओर", "વચ્ચેથી થોડું ડાબી બાજુ");
+        p("slightly right of centre", "बीच से थोड़ा दाईं ओर", "વચ્ચેથી થોડું જમણી બાજુ");
+        p(", a little high", ", थोड़ा ऊपर", ", થોડું ઉપર");
+        p(", a little low", ", थोड़ा नीचे", ", થોડું નીચે");
+        p("Spot saved. ", "जगह याद रख ली गई। ", "જગ્યા યાદ રાખી લીધી. ");
+        p("No face to save yet. Point the camera at your face, wait for the tone, then press Save my good spot again.",
+          "याद रखने के लिए चेहरा नहीं दिख रहा। कैमरा अपने चेहरे की ओर करें, टोन का इंतज़ार करें, फिर मेरी अच्छी जगह याद रखें, दोबारा दबाएँ।",
+          "યાદ રાખવા માટે ચહેરો દેખાતો નથી. કૅમેરો તમારા ચહેરા તરફ રાખો, ટોનની રાહ જુઓ, પછી મારી સારી જગ્યા યાદ રાખો, ફરી દબાવો.");
+        p("No spot saved yet. Press Save my good spot when the framing is good.",
+          "अभी कोई जगह याद नहीं रखी गई। जब फ्रेम अच्छा हो तब मेरी अच्छी जगह याद रखें, दबाएँ।",
+          "હજી કોઈ જગ્યા યાદ રાખી નથી. જ્યારે ફ્રેમ સારી હોય ત્યારે મારી સારી જગ્યા યાદ રાખો, દબાવો.");
+        p("Following your saved spot for 30 seconds.",
+          "तीस सेकंड तक आपकी याद रखी हुई जगह पर वापस आने में मदद करूँगा।",
+          "ત્રીસ સેકન્ડ સુધી તમારી યાદ રાખેલી જગ્યાએ પાછા આવવામાં મદદ કરીશ.");
+        p(" It was saved on the front camera.", " यह फ्रंट कैमरा पर याद रखी गई थी।", " તે ફ્રન્ટ કૅમેરા પર યાદ રાખેલી હતી.");
+        p(" It was saved on the back camera.", " यह बैक कैमरा पर याद रखी गई थी।", " તે બૅક કૅમેરા પર યાદ રાખેલી હતી.");
+        p("You are back at your saved spot.", "आप अपनी याद रखी हुई जगह पर आ गए हैं।", "તમે તમારી યાદ રાખેલી જગ્યાએ પાછા આવી ગયા છો.");
+        p("Stopped following your saved spot.", "याद रखी हुई जगह तक ले जाना बंद कर दिया।", "યાદ રાખેલી જગ્યા સુધી લઈ જવાનું બંધ કર્યું.");
+
+        // ---- the app's own messages
+        p("Recording.", "रिकॉर्डिंग चालू है।", "રેકોર્ડિંગ ચાલુ છે.");
+        p("Paused.", "रोका गया है।", "થોભાવેલું છે.");
+        p("Playing.", "चल रहा है।", "ચાલી રહ્યું છે.");
+        p("Playback paused.", "वीडियो रोका गया है।", "વિડિયો થોભાવ્યો છે.");
+        p("Playback finished.", "वीडियो पूरा हो गया।", "વિડિયો પૂરો થઈ ગયો.");
+        p("Camera ready. ", "कैमरा तैयार है। ", "કૅમેરો તૈયાર છે. ");
+        p("Front camera. ", "फ्रंट कैमरा। ", "ફ્રન્ટ કૅમેરો. ");
+        p("Back camera. ", "बैक कैमरा। ", "બૅક કૅમેરો. ");
+        p("No camera was found on this phone.", "इस फ़ोन में कोई कैमरा नहीं मिला।", "આ ફોનમાં કોઈ કૅમેરો મળ્યો નથી.");
+        p("The camera needs permission. Allow camera and microphone, then try again.",
+          "कैमरा की अनुमति चाहिए। कैमरा और माइक्रोफ़ोन की अनुमति दें, फिर दोबारा कोशिश करें।",
+          "કૅમેરાની પરવાનગી જોઈએ. કૅમેરો અને માઇક્રોફોનની પરવાનગી આપો, પછી ફરી પ્રયત્ન કરો.");
+        p("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone.",
+          "कैमरा या माइक्रोफ़ोन की अनुमति बंद है। Android सेटिंग खोलें, ऐप्स, Video Recorder, अनुमतियाँ, और कैमरा तथा माइक्रोफ़ोन चालू करें।",
+          "કૅમેરો કે માઇક્રોફોનની પરવાનગી બંધ છે. Android સેટિંગ્સ ખોલો, એપ્સ, Video Recorder, પરવાનગીઓ, અને કૅમેરો તથા માઇક્રોફોન ચાલુ કરો.");
+        p("The camera could not start. Double tap Switch camera to try again.",
+          "कैमरा शुरू नहीं हो सका। दोबारा कोशिश के लिए कैमरा बदलने वाला बटन डबल टैप करें।",
+          "કૅમેરો શરૂ ન થઈ શક્યો. ફરી પ્રયત્ન માટે કૅમેરો બદલવાનું બટન ડબલ ટૅપ કરો.");
+        p("The camera was taken by another app. Double tap Switch camera to start it again.",
+          "कैमरा किसी दूसरे ऐप ने ले लिया है। दोबारा शुरू करने के लिए कैमरा बदलने वाला बटन डबल टैप करें।",
+          "કૅમેરો બીજી એપ લઈ લીધો છે. ફરી શરૂ કરવા કૅમેરો બદલવાનું બટન ડબલ ટૅપ કરો.");
+        p("The camera is not on yet.", "कैमरा अभी चालू नहीं है।", "કૅમેરો હજી ચાલુ નથી.");
+        p("Recording could not start. Double tap Start recording to try again.",
+          "रिकॉर्डिंग शुरू नहीं हो सकी। दोबारा कोशिश के लिए रिकॉर्डिंग शुरू करें, डबल टैप करें।",
+          "રેકોર્ડિંગ શરૂ ન થઈ શક્યું. ફરી પ્રયત્ન માટે રેકોર્ડિંગ શરૂ કરો, ડબલ ટૅપ કરો.");
+        p("Nothing was recorded. Double tap Start recording to try again.",
+          "कुछ रिकॉर्ड नहीं हुआ। दोबारा कोशिश के लिए रिकॉर्डिंग शुरू करें, डबल टैप करें।",
+          "કંઈ રેકોર્ડ થયું નથી. ફરી પ્રયત્ન માટે રેકોર્ડિંગ શરૂ કરો, ડબલ ટૅપ કરો.");
+        p("Pause is not supported on this phone.", "इस फ़ोन पर पॉज़ समर्थित नहीं है।", "આ ફોનમાં પૉઝ ટેકો આપતું નથી.");
+        p("Recording saved in the app. Choose Save video to phone, or Share video.",
+          "रिकॉर्डिंग ऐप में सेव हो गई। वीडियो फ़ोन में सेव करें, चुनें, या वीडियो शेयर करें।",
+          "રેકોર્ડિંગ એપમાં સેવ થઈ ગયું. વિડિયો ફોનમાં સેવ કરો, પસંદ કરો, અથવા વિડિયો શેર કરો.");
+        p("Saved. The video is in Movies, Video Recorder.",
+          "सेव हो गया। वीडियो Movies, Video Recorder में है।",
+          "સેવ થઈ ગયું. વિડિયો Movies, Video Recorder માં છે.");
+        p("The video is already saved in Movies, Video Recorder.",
+          "वीडियो पहले ही Movies, Video Recorder में सेव है।",
+          "વિડિયો પહેલેથી Movies, Video Recorder માં સેવ છે.");
+        p("The video could not be saved.", "वीडियो सेव नहीं हो सका।", "વિડિયો સેવ ન થઈ શક્યો.");
+        p("There is no video to save.", "सेव करने के लिए कोई वीडियो नहीं है।", "સેવ કરવા માટે કોઈ વિડિયો નથી.");
+        p("The recording could not be played.", "रिकॉर्डिंग चलाई नहीं जा सकी।", "રેકોર્ડિંગ ચલાવી શકાયું નહીં.");
+        p("Choose where to share the video.", "चुनें कि वीडियो कहाँ भेजना है।", "પસંદ કરો કે વિડિયો ક્યાં મોકલવો છે.");
+        p("Sharing did not open.", "शेयर नहीं खुल सका।", "શેર ખૂલી શક્યું નહીં.");
+        p("The share sheet could not open.", "शेयर सूची नहीं खुल सकी।", "શેર યાદી ખૂલી શકી નહીં.");
+        p("Report ready. Choose WhatsApp to send it.",
+          "रिपोर्ट तैयार है। भेजने के लिए WhatsApp चुनें।",
+          "રિપોર્ટ તૈયાર છે. મોકલવા માટે WhatsApp પસંદ કરો.");
+        p("The camera report could not be read.", "कैमरे की रिपोर्ट नहीं पढ़ी जा सकी।", "કૅમેરાનો રિપોર્ટ વાંચી શકાયો નહીં.");
+        p("Recording. The camera has stopped sending pictures, so guidance is paused.",
+          "रिकॉर्डिंग चालू है। कैमरा तस्वीरें भेजना बंद कर चुका है, इसलिए मार्गदर्शन रुका हुआ है।",
+          "રેકોર્ડિંગ ચાલુ છે. કૅમેરોએ ચિત્રો મોકલવાનું બંધ કર્યું છે, તેથી માર્ગદર્શન થોભાવેલું છે.");
+        p("Vibration on.", "कंपन चालू है।", "કંપન ચાલુ છે.");
+        p("Vibration off.", "कंपन बंद है।", "કંપન બંધ છે.");
+        p("Guidance language changed.", "मार्गदर्शन की भाषा बदल गई।", "માર્ગદર્શનની ભાષા બદલાઈ ગઈ.");
+
+        // ---- the controls, which the screen reader reads out
+        p("Where is my face now?", "मेरा चेहरा अभी कहाँ है?", "મારો ચહેરો અત્યારે ક્યાં છે?");
+        p("Save my good spot", "मेरी अच्छी जगह याद रखें", "મારી સારી જગ્યા યાદ રાખો");
+        p("Go back to my spot", "मेरी जगह पर वापस ले चलें", "મારી જગ્યાએ પાછા લઈ જાઓ");
+        p("What does the camera see?", "कैमरा क्या देख रहा है?", "કૅમેરો શું જુએ છે?");
+        p("Send diagnostic report", "जाँच रिपोर्ट भेजें", "તપાસ રિપોર્ટ મોકલો");
+        p("Start recording", "रिकॉर्डिंग शुरू करें", "રેકોર્ડિંગ શરૂ કરો");
+        p("Pause recording", "रिकॉर्डिंग थोड़ी देर रोकें", "રેકોર્ડિંગ થોડી વાર થોભાવો");
+        p("Stop recording", "रिकॉर्डिंग बंद करें", "રેકોર્ડિંગ બંધ કરો");
+        p("Switch to back camera", "बैक कैमरा करें", "બૅક કૅમેરો કરો");
+        p("Switch to front camera", "फ्रंट कैमरा करें", "ફ્રન્ટ કૅમેરો કરો");
+        p("Resume recording", "रिकॉर्डिंग फिर शुरू करें", "રેકોર્ડિંગ ફરી ચાલુ કરો");
+        p("Play the recording", "वीडियो चलाएँ", "વિડિયો ચલાવો");
+        p("Pause the recording", "वीडियो रोकें", "વિડિયો થોભાવો");
+        p("Save video to phone", "वीडियो फ़ोन में सेव करें", "વિડિયો ફોનમાં સેવ કરો");
+        p("Share video", "वीडियो शेयर करें", "વિડિયો શેર કરો");
+        p("Record another video", "एक और वीडियो रिकॉर्ड करें", "બીજો વિડિયો રેકોર્ડ કરો");
+        p("Record sound", "आवाज़ भी रिकॉर्ड करें", "અવાજ પણ રેકોર્ડ કરો");
+        p("Vibrate when centred and when correcting", "बीच में आने पर और सुधार के समय कंपन करें", "વચ્ચે આવે ત્યારે અને સુધારા વખતે કંપન કરો");
+        p("Swap left and right", "बाएँ-दाएँ बदलें", "ડાબું-જમણું બદલો");
+        p("Guidance repeat speed", "मार्गदर्शन दोहराने की गति", "માર્ગદર્શન પુનરાવર્તનની ઝડપ");
+        p("Quality", "क्वालिटी", "ક્વૉલિટી");
+        p("Guidance language", "मार्गदर्शन की भाषा", "માર્ગદર્શનની ભાષા");
+        p("As fast as possible", "जितनी जल्दी हो सके", "બની શકે તેટલું ઝડપથી");
+        p("Every 1 second", "हर एक सेकंड", "દર એક સેકન્ડ");
+        p("Every 2 seconds", "हर दो सेकंड", "દર બે સેકન્ડ");
+        p("Every 4 seconds", "हर चार सेकंड", "દર ચાર સેકન્ડ");
+        p("High, 1080p", "हाई, 1080p", "હાઈ, 1080p");
+        p("Medium, 720p", "मीडियम, 720p", "મીડિયમ, 720p");
+        p("Low, 480p", "लो, 480p", "લો, 480p");
+    }
+
+    // ------------------------------------------------------------------ fragments
+
+    private static String horiz(String h) {
+        if (current == HI) {
+            if (h.equals("left")) {
+                return "बाईं ओर";
+            }
+            if (h.equals("slightly left")) {
+                return "थोड़ा बाईं ओर";
+            }
+            if (h.equals("right")) {
+                return "दाईं ओर";
+            }
+            if (h.equals("slightly right")) {
+                return "थोड़ा दाईं ओर";
+            }
+            return "";
+        }
+        if (h.equals("left")) {
+            return "ડાબી બાજુ";
+        }
+        if (h.equals("slightly left")) {
+            return "થોડું ડાબી બાજુ";
+        }
+        if (h.equals("right")) {
+            return "જમણી બાજુ";
+        }
+        if (h.equals("slightly right")) {
+            return "થોડું જમણી બાજુ";
+        }
+        return "";
+    }
+
+    private static String vert(String v) {
+        if (current == HI) {
+            if (v.equals("up")) {
+                return "ऊपर";
+            }
+            if (v.equals("slightly up")) {
+                return "थोड़ा ऊपर";
+            }
+            if (v.equals("down")) {
+                return "नीचे";
+            }
+            if (v.equals("slightly down")) {
+                return "थोड़ा नीचे";
+            }
+            return "";
+        }
+        if (v.equals("up")) {
+            return "ઉપર";
+        }
+        if (v.equals("slightly up")) {
+            return "થોડું ઉપર";
+        }
+        if (v.equals("down")) {
+            return "નીચે";
+        }
+        if (v.equals("slightly down")) {
+            return "થોડું નીચે";
+        }
+        return "";
+    }
+
+    /** The size advice as a sentence piece: closer or further, in the right words. */
+    private static String size(String s) {
+        if (s.equals("much closer")) {
+            return tr("Come much closer.");
+        }
+        if (s.equals("a little closer")) {
+            return tr("Come a little closer.");
+        }
+        if (s.equals("back")) {
+            return tr("A little further back.");
+        }
+        if (s.equals("a little back")) {
+            return tr("Move a little further back.");
+        }
+        return "";
+    }
+
+    private static String edgeWord(String e) {
+        if (current == HI) {
+            if (e.equals("left")) {
+                return "बाएँ";
+            }
+            if (e.equals("right")) {
+                return "दाएँ";
+            }
+            if (e.equals("top")) {
+                return "ऊपर";
+            }
+            return "नीचे";
+        }
+        if (e.equals("left")) {
+            return "ડાબે";
+        }
+        if (e.equals("right")) {
+            return "જમણે";
+        }
+        if (e.equals("top")) {
+            return "ઉપર";
+        }
+        return "નીચે";
+    }
+
+    private static String token(String key, String name) {
+        if (key == null) {
+            return "";
+        }
+        String[] parts = key.split("\\|");
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i].startsWith(name)) {
+                return parts[i].substring(name.length());
+            }
+        }
+        return "";
+    }
+
+    private static String join(String a, String b) {
+        if (a.length() == 0) {
+            return b;
+        }
+        if (b.length() == 0) {
+            return a;
+        }
+        return a + tr(" and ") + b;
+    }
+
+    /**
+     * The whole guidance sentence for a state, in Hindi or Gujarati, rebuilt from the same key
+     * the English line is built from so the two can never disagree.
+     */
+    public static String buildGuidance(String key) {
+        if (current == EN || key == null) {
+            return null;
+        }
+        if (key.equals("none")) {
+            return tr("No face in view. Point the camera at your face, and check that the light is on your face.");
+        }
+        if (key.equals("dark")) {
+            return tr("It is too dark to see your face. Move to a brighter place, or turn on a light.");
+        }
+        if (key.equals("starting")) {
+            return tr("Getting the camera ready. One moment.");
+        }
+        String h = token(key, "h=");
+        String v = token(key, "v=");
+        String s = token(key, "s=");
+        String e = token(key, "e=");
+        StringBuilder sb = new StringBuilder();
+        if (e.length() > 0) {
+            sb.append(current == HI ? "चेहरा " + edgeWord(e) + " किनारे पर कट रहा है।" : "ચહેરો " + edgeWord(e) + " કિનારે કપાય છે.");
+            String dirE = join(horiz(h), vert(v));
+            String szE = size(s);
+            if (dirE.length() > 0) {
+                sb.append(" ").append(current == HI ? dirE + " जाएँ।" : dirE + " જાઓ.");
+                if (szE.length() > 0) {
+                    sb.append(" ").append(szE);
+                }
+            } else if (szE.length() > 0) {
+                sb.append(" ").append(szE);
+            }
+        } else if (h.length() == 0 && v.length() == 0 && s.length() == 0) {
+            sb.append(current == HI ? "चेहरा फ्रेम में है, बिल्कुल बीच में।" : "ચહેરો ફ્રેમમાં છે, બરાબર વચ્ચે.");
+        } else {
+            String dir = join(horiz(h), vert(v));
+            String sz = size(s);
+            if (dir.length() > 0) {
+                sb.append(current == HI ? dir + " जाएँ।" : dir + " જાઓ.");
+                if (sz.length() > 0) {
+                    sb.append(" ").append(sz);
+                }
+            } else if (sz.length() > 0) {
+                sb.append(sz);
+            }
+        }
+        if (key.contains("|yaw=left")) {
+            sb.append(tr(" Turn your head right."));
+        } else if (key.contains("|yaw=right")) {
+            sb.append(tr(" Turn your head left."));
+        }
+        if (key.contains("|chin=up")) {
+            sb.append(tr(" Chin up a little."));
+        } else if (key.contains("|chin=down")) {
+            sb.append(tr(" Chin down a little."));
+        }
+        if (key.contains("|tilt=yes")) {
+            sb.append(tr(" Keep your head straight."));
+        }
+        if (key.contains("|dist=far")) {
+            sb.append(tr(" Come a little closer."));
+        } else if (key.contains("|dist=near")) {
+            sb.append(tr(" A little further back."));
+        }
+        if (key.contains("|backlit=yes")) {
+            sb.append(tr(" The light is behind you. Turn around."));
+        }
+        if (key.contains("|perfect=yes")) {
+            sb.append(tr(" Everything is right, hold steady."));
+        }
+        if (key.contains("|dark")) {
+            sb.append(tr(" The light on your face is low. Move somewhere brighter."));
+        }
+        return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ sentences for Talk
+
+    public static String distanceWords(double cm) {
+        if (cm < 22.0d) {
+            return tr("very close, about a quarter of a metre away");
+        }
+        if (cm < 40.0d) {
+            return tr("about a third of a metre away");
+        }
+        if (cm < 62.0d) {
+            return tr("about half a metre away");
+        }
+        if (cm < 85.0d) {
+            return tr("about three quarters of a metre away");
+        }
+        if (cm < 115.0d) {
+            return tr("about a metre away");
+        }
+        return tr("more than a metre away");
+    }
+
+    public static String distanceLine(int state) {
+        if (state == 1) {
+            return tr(" Come a little closer.");
+        }
+        if (state == 2) {
+            return tr(" A little further back.");
+        }
+        return "";
+    }
+
+    public static String perfectLine() {
+        return tr(" Everything is right, hold steady.");
+    }
+
+    public static String faceCountWords(int faces) {
+        if (faces == 2) {
+            return tr("Two faces in the frame.");
+        }
+        if (faces == 3) {
+            return tr("Three faces in the frame.");
+        }
+        if (faces == 4) {
+            return tr("Four faces in the frame.");
+        }
+        if (faces == 5) {
+            return tr("Five faces in the frame.");
+        }
+        if (faces > 5) {
+            return tr("More than five faces in the frame.");
+        }
+        return "";
+    }
+
+    public static String spotSavedWords(double cx, double cy, double distCm) {
+        StringBuilder sb = new StringBuilder();
+        double dx = cx - 0.5d;
+        double dy = cy - 0.45d;
+        if (dx < -0.045d) {
+            sb.append(tr("slightly left of centre"));
+        } else if (dx > 0.045d) {
+            sb.append(tr("slightly right of centre"));
+        } else {
+            sb.append(tr("across the middle"));
+        }
+        if (dy < -0.05d) {
+            sb.append(tr(", a little high"));
+        } else if (dy > 0.05d) {
+            sb.append(tr(", a little low"));
+        }
+        if (distCm > 0.0d) {
+            sb.append(", ").append(distanceWords(distCm));
+        }
+        sb.append(current == HI ? "।" : ".");
+        return sb.toString();
+    }
+
+    public static String spotLine(double dx, double dy, double sizeRatio, double distNow, double distSaved) {
+        String h = "";
+        if (dx < -0.03d) {
+            h = current == HI ? "बाईं ओर" : "ડાબી બાજુ";
+        } else if (dx > 0.03d) {
+            h = current == HI ? "दाईं ओर" : "જમણી બાજુ";
+        }
+        String v = "";
+        if (dy > 0.04d) {
+            v = current == HI ? "ऊपर" : "ઉપર";
+        } else if (dy < -0.04d) {
+            v = current == HI ? "नीचे" : "નીચે";
+        }
+        boolean closer = false;
+        boolean back = false;
+        if (distNow > 0.0d && distSaved > 0.0d) {
+            if (distNow > distSaved + 8.0d) {
+                closer = true;
+            } else if (distNow < distSaved - 8.0d) {
+                back = true;
+            }
+        } else if (sizeRatio > 0.0d) {
+            if (sizeRatio < 0.92d) {
+                closer = true;
+            } else if (sizeRatio > 1.08d) {
+                back = true;
+            }
+        }
+        String move = join(h, v);
+        if (move.length() > 0) {
+            String sentence = current == HI ? move + " जाएँ।" : move + " જાઓ.";
+            if (closer) {
+                sentence = sentence + " " + tr("Come a little closer.");
+            } else if (back) {
+                sentence = sentence + " " + tr("A little further back.");
+            }
+            return sentence;
+        }
+        if (closer) {
+            return tr("Come a little closer.");
+        }
+        if (back) {
+            return tr("Move a little further back.");
+        }
+        return "";
+    }
+
+    public static String summarySentence(String key, boolean haveFace, double distCm, int distState, boolean lightMeasured, boolean backlit, boolean dark, int yawState, int pitchState, int rollState) {
+        StringBuilder sb = new StringBuilder();
+        String h = token(key, "h=");
+        String v = token(key, "v=");
+        String s = token(key, "s=");
+        String e = token(key, "e=");
+        if (e.length() > 0) {
+            sb.append(current == HI ? "चेहरा " + edgeWord(e) + " किनारे पर कट रहा है" : "ચહેરો " + edgeWord(e) + " કિનારે કપાય છે");
+        } else {
+            String hw = horiz(h);
+            String vw = vert(v);
+            if (hw.length() == 0 && vw.length() == 0) {
+                sb.append(tr("Centred"));
+            } else {
+                sb.append(tr("Not centred, ")).append(join(hw, vw));
+            }
+        }
+        String dist = "";
+        if (haveFace && distCm > 0.0d) {
+            if (distState == 1) {
+                dist = tr("a bit far, ") + distanceWords(distCm);
+            } else if (distState == 2) {
+                dist = tr("quite close, ") + distanceWords(distCm);
+            } else {
+                dist = distanceWords(distCm);
+            }
+        } else if (s.length() > 0) {
+            dist = s.indexOf("closer") >= 0 ? tr("too far away") : tr("too close");
+        }
+        if (dist.length() > 0) {
+            sb.append(", ").append(dist);
+        }
+        if (lightMeasured) {
+            sb.append(backlit ? tr(", the light is behind you") : tr(", light is good"));
+        } else if (dark) {
+            sb.append(tr(", a little dark"));
+        } else {
+            sb.append(tr(", light not measured yet"));
+        }
+        if (yawState == 1) {
+            sb.append(tr(", head turned to your left"));
+        } else if (yawState == 2) {
+            sb.append(tr(", head turned to your right"));
+        } else if (pitchState == 1) {
+            sb.append(tr(", chin down a little"));
+        } else if (pitchState == 2) {
+            sb.append(tr(", chin up a little"));
+        } else if (rollState != 0) {
+            sb.append(tr(", head tilted"));
+        } else {
+            sb.append(tr(", head straight"));
+        }
+        sb.append(current == HI ? "।" : ".");
+        return sb.toString();
+    }
+}

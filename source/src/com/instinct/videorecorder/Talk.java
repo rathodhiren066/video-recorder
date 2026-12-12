@@ -14,6 +14,9 @@ public final class Talk {
 
     /** Distance in plain words, not a number read aloud. */
     public static String distanceWords(double cm) {
+        if (Lang.current != Lang.EN) {
+            return Lang.distanceWords(cm);
+        }
         if (cm < 22.0d) {
             return "very close, about a quarter of a metre away";
         }
@@ -57,6 +60,9 @@ public final class Talk {
 
     /** What to say about the distance as a correction, or "" when it is fine. */
     public static String distanceLine(int state) {
+        if (Lang.current != Lang.EN) {
+            return Lang.distanceLine(state);
+        }
         if (state == 1) {
             return " Come a little closer.";
         }
@@ -83,6 +89,9 @@ public final class Talk {
      * sits, how far away it is, what the light is doing and what his head is doing.
      */
     public static String summarySentence(String key, boolean haveFace, double distCm, int distState, boolean lightMeasured, boolean backlit, boolean dark, int yawState, int pitchState, int rollState) {
+        if (Lang.current != Lang.EN) {
+            return Lang.summarySentence(key, haveFace, distCm, distState, lightMeasured, backlit, dark, yawState, pitchState, rollState);
+        }
         StringBuilder sb = new StringBuilder();
         String h = token(key, "h=");
         String v = token(key, "v=");
@@ -269,6 +278,9 @@ public final class Talk {
 
     /** What the saved spot was, in words, said when he saves one. */
     public static String spotSavedWords(double cx, double cy, double distCm) {
+        if (Lang.current != Lang.EN) {
+            return Lang.spotSavedWords(cx, cy, distCm);
+        }
         StringBuilder sb = new StringBuilder();
         double dx = cx - 0.5d;
         double dy = cy - 0.45d;
@@ -296,6 +308,9 @@ public final class Talk {
      * when he is close enough to call it matched.
      */
     public static String spotLine(double dx, double dy, double sizeRatio, double distNow, double distSaved) {
+        if (Lang.current != Lang.EN) {
+            return Lang.spotLine(dx, dy, sizeRatio, distNow, distSaved);
+        }
         String horiz = "";
         if (dx < -0.03d) {
             horiz = "left";
@@ -346,6 +361,9 @@ public final class Talk {
 
     /** How many faces are in the frame, in plain words. Nothing to say for one face. */
     public static String faceCountWords(int faces) {
+        if (Lang.current != Lang.EN) {
+            return Lang.faceCountWords(faces);
+        }
         if (faces == 2) {
             return "Two faces in the frame.";
         }
@@ -393,6 +411,9 @@ public final class Talk {
      * frame. Empty when anything is off.
      */
     public static String perfectLine(boolean centred, boolean noCorrections, int distState, double distCm, boolean lightOk, boolean backlit, boolean dark, int faces) {
+        if (Lang.current != Lang.EN) {
+            return perfectLineAllowed(centred, noCorrections, distState, distCm, lightOk, backlit, dark, faces) ? Lang.perfectLine() : "";
+        }
         if (!centred || !noCorrections || distState != 0 || distCm <= 0.0d) {
             return "";
         }
@@ -422,5 +443,9 @@ public final class Talk {
             return true;
         }
         return key.contains("|yaw=") || key.contains("|chin=") || key.contains("|tilt=") || key.contains("|dist=") || key.contains("|backlit=") || key.contains("|dark");
+    }
+
+    private static boolean perfectLineAllowed(boolean centred, boolean noCorrections, int distState, double distCm, boolean lightOk, boolean backlit, boolean dark, int faces) {
+        return centred && noCorrections && distState == 0 && distCm > 0.0d && lightOk && !backlit && !dark && faces == 1;
     }
 }
