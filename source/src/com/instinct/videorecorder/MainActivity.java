@@ -96,6 +96,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int yawState;
     private int pitchState;
     private int rollState;
+    private int distState;
+    private String summaryKey = "";
+    private String lastSummary = "";
     private double focalMm;
     private double sensorWmm;
     private double sensorHmm;
@@ -882,6 +885,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? ageMs(uptimeMillis, this.lastFaceAt) + " ms ago" : "never").append("\n");
         sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
+        sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
@@ -993,8 +997,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /*
         Code decompiled incorrectly, please refer to instructions dump.
     */
+    /** One sentence, said once the frame settles, telling him what the camera sees. */
+    private String settleSummary() {
+        com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
+        com.instinct.videorecorder.MpSeg.Reading seg = this.lastSeg;
+        return com.instinct.videorecorder.Talk.summarySentence(m != null && m.found, m == null ? 0.0d : m.distanceCm, seg != null && seg.ok, seg != null && seg.ok && seg.backlit, this.darkState, this.yawState, this.pitchState, this.rollState);
+    }
+
     public void speakDiagnostics() {
-        this.quietUntil = android.os.SystemClock.uptimeMillis() + 12000;
+        this.quietUntil = android.os.SystemClock.uptimeMillis() + 18000;
         try {
             java.lang.StringBuilder sb = new java.lang.StringBuilder();
             sb.append(detectorLine()).append(". ");
@@ -1010,6 +1021,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 sb.append("Faces found ").append(snap.boxes).append(", tracked face about ").append(java.lang.Math.round(snap.w * 100.0d)).append(" percent wide, at ").append(java.lang.Math.round(snap.cx * 100.0d)).append(" percent across and ").append(java.lang.Math.round(snap.cy * 100.0d)).append(" percent down. ");
             } else {
                 sb.append("No face found in the last frame. ");
+            }
+            com.instinct.videorecorder.MpFaceMesh.Mesh spokenMesh = this.lastMesh;
+            if (spokenMesh != null && spokenMesh.found && spokenMesh.distanceCm > 0.0d) {
+                sb.append("Face about ").append(java.lang.Math.round(spokenMesh.distanceCm)).append(" centimetres away, ").append(com.instinct.videorecorder.Talk.distanceWords(spokenMesh.distanceCm)).append(". ");
+            }
+            com.instinct.videorecorder.MpSeg.Reading spokenSeg = this.lastSeg;
+            if (spokenSeg != null && spokenSeg.ok) {
+                sb.append(spokenSeg.backlit ? "The light is behind you. " : "The light on your face is good. ");
+                sb.append("Person fills ").append(java.lang.Math.round(spokenSeg.personFraction * 100.0d)).append(" percent of the picture, face light ").append(spokenSeg.personLuma).append(", room light ").append(spokenSeg.backgroundLuma).append(". ");
+            } else {
+                sb.append("No light reading yet. ");
             }
             sb.append("Guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds. ");
             sb.append(this.recording ? "Recording now. " : "");
@@ -1049,6 +1071,27 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.playCentredTone();
         }
         speak(str2, true);
+        if (centred && !str.contains("|yaw=") && !str.contains("|chin=") && !str.contains("|tilt=") && !str.contains("|dist=") && !str.contains("|backlit=")) {
+            final java.lang.String settleKey = str;
+            this.status.postDelayed(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
+                @Override // java.lang.Runnable
+                public void run() {
+                    com.instinct.videorecorder.MainActivity a = com.instinct.videorecorder.MainActivity.this;
+                    if (settleKey == null || !settleKey.equals(a.spokenKey)) {
+                        return;
+                    }
+                    if (settleKey.equals(a.summaryKey)) {
+                        return;
+                    }
+                    if (android.os.SystemClock.uptimeMillis() < a.quietUntil) {
+                        return;
+                    }
+                    a.summaryKey = settleKey;
+                    a.lastSummary = a.settleSummary();
+                    a.speak(a.lastSummary, false);
+                }
+            }, 2000L);
+        }
     }
 
     private void speak(java.lang.String str, boolean z) {
@@ -1766,11 +1809,22 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     extra = extra + " Keep your head straight.";
                     extraKey = extraKey + "|tilt=yes";
                 }
+                double distCm = meshNow.distanceCm;
+                if (distCm > 0.0d) {
+                    this.distState = com.instinct.videorecorder.Talk.nextDistState(this.distState, distCm);
+                    extra = extra + com.instinct.videorecorder.Talk.distanceLine(this.distState);
+                    if (this.distState == 1) {
+                        extraKey = extraKey + "|dist=far";
+                    } else if (this.distState == 2) {
+                        extraKey = extraKey + "|dist=near";
+                    }
+                }
             }
         } else if (!has) {
             this.yawState = 0;
             this.pitchState = 0;
             this.rollState = 0;
+            this.distState = 0;
         }
         com.instinct.videorecorder.MpSeg.Reading segNow = this.lastSeg;
         if (segNow != null && segNow.ok && segNow.backlit) {
