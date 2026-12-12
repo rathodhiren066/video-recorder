@@ -351,6 +351,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 if (i == 0) {
                     com.instinct.videorecorder.MainActivity.this.setupVoice();
                 } else {
+                    com.instinct.videorecorder.MainActivity.this.ttsInitError = i;
                     android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "speech engine did not start: " + i);
                 }
             }
@@ -512,7 +513,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append(", language ").append(this.ttsLang == null ? "engine default" : this.ttsLang);
             sb.append(", rate ").append(this.ttsRate).append(", pitch ").append(this.ttsPitch);
         } else {
-            sb.append("app speech engine not started, guidance spoken by TalkBack");
+            sb.append("app speech engine not started, guidance spoken by TalkBack, start error ").append(this.ttsInitError);
             sb.append(", system engine ").append(systemVoiceEngine == null ? "unset" : systemVoiceEngine);
         }
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
@@ -787,7 +788,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             public void onClick(android.view.View view) {
                 com.instinct.videorecorder.MainActivity mainActivity = com.instinct.videorecorder.MainActivity.this;
                 mainActivity.vibrateOn = mainActivity.vibrateBox.isChecked();
-                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("vibrate", com.instinct.videorecorder.MainActivity.this.vibrateOn).apply();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("vibrate", com.instinct.videorecorder.MainActivity.this.vibrateOn).commit();
                 com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.vibrateOn ? "Vibration on." : "Vibration off."));
             }
         });
@@ -959,6 +960,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long lastWallMs = -1L;
     private long lastDropMs = 0L;
     private boolean lastTakePlayable;
+    private int ttsInitError = 0;
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -1338,7 +1340,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         append2.append(str3).append("\n");
         sb.append("Guidance for the current state: ").append(this.lastVerdictText != null ? this.lastVerdictText : "none").append("\n");
-        sb.append("Vibration: ").append(this.vibrateOn ? "on" : "off").append(this.vibrator == null || !this.vibrator.hasVibrator() ? ", no vibrator on this phone" : "").append("\n");
+        boolean vibrateSaved = true;
+        try {
+            vibrateSaved = this.prefs.getBoolean("vibrate", true);
+        } catch (java.lang.Throwable th0) {
+        }
+        sb.append("Vibration: ").append(this.vibrateOn ? "on" : "off").append(this.vibrator == null || !this.vibrator.hasVibrator() ? ", no vibrator on this phone" : "").append(", saved on disk: ").append(vibrateSaved ? "on" : "off").append(", check box: ").append(this.vibrateBox != null && this.vibrateBox.isChecked() ? "on" : "off").append("\n");
         sb.append("Faces in frame: ").append(this.faceCountNow).append(this.faceCountNow == 1 ? " (one face, the ordinary guidance applies)" : this.faceCountNow == 0 ? " (no face)" : " (the count is said when it changes)").append(this.faceCountSpokeAt == 0 ? "" : ", count last said " + secs(ageMs(uptimeMillis, this.faceCountSpokeAt)) + " s ago").append("\n");
         if (this.prefs.contains("spot_cx")) {
             sb.append("Saved spot: ").append(com.instinct.videorecorder.Talk.spotSavedWords(this.prefs.getFloat("spot_cx", 0.5f), this.prefs.getFloat("spot_cy", 0.45f), this.prefs.getFloat("spot_dist", 0.0f))).append(" saved on the ").append(this.prefs.getInt("spot_cam", this.facing) == 1 ? "front" : "back").append(" camera").append(this.spotCoaching ? ", following it now" : "").append("\n");
@@ -2950,6 +2957,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     @Override // android.app.Activity
     protected void onPause() {
         super.onPause();
+        try {
+            if (this.prefs != null && this.prefs.getBoolean("vibrate", true) != this.vibrateOn) {
+                this.prefs.edit().putBoolean("vibrate", this.vibrateOn).commit();
+                this.logEvent("vibration setting written on pause: " + this.vibrateOn);
+            }
+        } catch (java.lang.Throwable th0) {
+        }
         if (this.recording) {
             stopRecording();
         }
