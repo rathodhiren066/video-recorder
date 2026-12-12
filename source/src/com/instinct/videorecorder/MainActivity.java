@@ -85,6 +85,21 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int centredEntries;
     private int centredAnnounced;
     private int centredTones;
+    private volatile com.instinct.videorecorder.MpFaceMesh mesh;
+    private volatile com.instinct.videorecorder.MpSeg seg;
+    private boolean meshBroken;
+    private boolean segBroken;
+    private int meshMs;
+    private int segMs;
+    private int segFrame;
+    private int yawState;
+    private int pitchState;
+    private int rollState;
+    private double focalMm;
+    private double sensorWmm;
+    private double sensorHmm;
+    private volatile com.instinct.videorecorder.MpFaceMesh.Mesh lastMesh;
+    private volatile com.instinct.videorecorder.MpSeg.Reading lastSeg;
     private double lastOffsetX;
     private double lastOffsetY;
     private double lastOffsetPxX;
@@ -345,6 +360,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MpFace created = com.instinct.videorecorder.MpFace.create(com.instinct.videorecorder.MainActivity.this.getApplicationContext());
                 com.instinct.videorecorder.MainActivity.this.mp = created;
                 com.instinct.videorecorder.MainActivity.this.logEvent("advanced detector " + created.status + (created.loadMs >= 0 ? " in " + created.loadMs + " ms" : ""));
+            }
+        }).start();
+        new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.94
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MpFaceMesh meshModel = com.instinct.videorecorder.MpFaceMesh.create(com.instinct.videorecorder.MainActivity.this.getApplicationContext());
+                com.instinct.videorecorder.MainActivity.this.mesh = meshModel;
+                com.instinct.videorecorder.MainActivity.this.logEvent("face landmarker " + meshModel.status + (meshModel.loadMs >= 0 ? " in " + meshModel.loadMs + " ms" : ""));
+                com.instinct.videorecorder.MpSeg segModel = com.instinct.videorecorder.MpSeg.create(com.instinct.videorecorder.MainActivity.this.getApplicationContext());
+                com.instinct.videorecorder.MainActivity.this.seg = segModel;
+                com.instinct.videorecorder.MainActivity.this.logEvent("selfie segmenter " + segModel.status + (segModel.loadMs >= 0 ? " in " + segModel.loadMs + " ms" : ""));
             }
         }).start();
         if (!hasPermissions()) {
@@ -866,6 +892,44 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", announced ").append(this.centredAnnounced).append(" times")
                 .append(", tone played ").append(this.centredTones).append(" times")
                 .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times").append("\n");
+        com.instinct.videorecorder.MpFaceMesh.Mesh meshReport = this.lastMesh;
+        com.instinct.videorecorder.MpFaceMesh meshObject = this.mesh;
+        java.lang.StringBuilder head = sb.append("Head: ");
+        if (meshObject == null) {
+            head.append("landmarker still loading");
+        } else if (!meshObject.ready || this.meshBroken) {
+            head.append("landmarker ").append(this.meshBroken ? "stopped working" : meshObject.status);
+        } else if (meshReport == null || !meshReport.found) {
+            head.append("landmarker ready, no face in the last frame, ").append(this.meshMs).append(" ms");
+        } else {
+            head.append("landmarker ready, turned ").append(java.lang.Math.round(meshReport.yawDeg)).append(" deg (plus means turned to your left)")
+                    .append(", tilt ").append(java.lang.Math.round(meshReport.rollDeg)).append(" deg")
+                    .append(", chin ratio ").append(java.lang.Math.round(meshReport.pitchRatio * 100.0d) / 100.0d)
+                    .append(", eye spacing ").append(java.lang.Math.round(meshReport.eyeDistance * 1000.0d) / 10.0d).append("% of width")
+                    .append(", distance about ").append(java.lang.Math.round(meshReport.distanceCm)).append(" cm")
+                    .append(", smile ").append(java.lang.Math.round(meshReport.smile * 100.0d) / 100.0d)
+                    .append(", eyes open ").append(java.lang.Math.round(meshReport.eyesOpen * 100.0d) / 100.0d)
+                    .append(", ").append(this.meshMs).append(" ms")
+                    .append(", pose matrix ").append(meshReport.matrix == null ? "none" : java.lang.Math.round(meshReport.matrix[0] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[1] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[2] * 100.0d) / 100.0d);
+        }
+        sb.append("\n");
+        com.instinct.videorecorder.MpSeg.Reading segReport = this.lastSeg;
+        com.instinct.videorecorder.MpSeg segObject = this.seg;
+        java.lang.StringBuilder light = sb.append("Light: ");
+        if (segObject == null) {
+            light.append("segmenter still loading");
+        } else if (!segObject.ready || this.segBroken) {
+            light.append("segmenter ").append(this.segBroken ? "stopped working" : segObject.status);
+        } else if (segReport == null || !segReport.ok) {
+            light.append("segmenter ready, no reading yet");
+        } else {
+            light.append("person ").append(java.lang.Math.round(segReport.personFraction * 100.0d)).append("% of frame")
+                    .append(", face light ").append(segReport.personLuma)
+                    .append(", background light ").append(segReport.backgroundLuma)
+                    .append(", backlit ").append(segReport.backlit ? "yes" : "no")
+                    .append(", ").append(this.segMs).append(" ms");
+        }
+        sb.append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
         if (snap != null) {
             sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
@@ -1157,6 +1221,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             for (java.lang.String str : cameraManager.getCameraIdList()) {
                 java.lang.Integer num = (java.lang.Integer) cameraManager.getCameraCharacteristics(str).get(android.hardware.camera2.CameraCharacteristics.LENS_FACING);
                 if (num != null && num.intValue() == i2) {
+                    readLens(cameraManager, str);
                     return java.lang.Integer.parseInt(str);
                 }
             }
@@ -1164,6 +1229,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Exception e) {
             android.util.Log.w(TAG, "camera list failed", e);
             return -1;
+        }
+    }
+
+    private void readLens(android.hardware.camera2.CameraManager cameraManager, java.lang.String str) {
+        try {
+            android.hardware.camera2.CameraCharacteristics characteristics = cameraManager.getCameraCharacteristics(str);
+            float[] fArr = (float[]) characteristics.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+            android.util.SizeF sizeF = (android.util.SizeF) characteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+            if (fArr != null && fArr.length > 0) {
+                this.focalMm = fArr[0];
+            }
+            if (sizeF != null) {
+                this.sensorWmm = sizeF.getWidth();
+                this.sensorHmm = sizeF.getHeight();
+            }
+            this.logEvent("lens " + this.focalMm + " mm, sensor " + this.sensorWmm + " by " + this.sensorHmm + " mm");
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "lens data failed", th);
         }
     }
 
@@ -1538,6 +1621,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
         this.lastRotUsed = i3;
+        com.instinct.videorecorder.MpFaceMesh meshModel = this.mesh;
+        if (meshModel != null && meshModel.ready && !this.meshBroken && bright != null && bw > 0 && bh > 0) {
+            try {
+                com.instinct.videorecorder.MpFaceMesh.Mesh meshResult = meshModel.detect(bright, bw, bh, this.focalMm, (i3 == 90 || i3 == 270) ? this.sensorHmm : this.sensorWmm);
+                if (meshResult != null) {
+                    this.lastMesh = meshResult;
+                    this.meshMs = (int) meshModel.lastMs;
+                }
+            } catch (java.lang.Throwable th) {
+                this.meshBroken = true;
+                this.logEvent("face landmarker failed: " + th);
+                android.util.Log.w(TAG, "face landmarker failed", th);
+            }
+        }
+        this.segFrame++;
+        com.instinct.videorecorder.MpSeg segModel = this.seg;
+        if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && this.segFrame % 3 == 0) {
+            try {
+                com.instinct.videorecorder.MpSeg.Reading segReading = segModel.measure(bright, bw, bh);
+                if (segReading != null && segReading.ok) {
+                    this.lastSeg = segReading;
+                    this.segMs = (int) segModel.lastMs;
+                }
+            } catch (java.lang.Throwable th) {
+                this.segBroken = true;
+                this.logEvent("selfie segmenter failed: " + th);
+                android.util.Log.w(TAG, "selfie segmenter failed", th);
+            }
+        }
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis);
         this.lastMovePx = state.movedPx;
@@ -1590,8 +1702,78 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastOffsetPxX = this.lastOffsetX * ((double) (bw > 0 ? bw : i));
             this.lastOffsetPxY = this.lastOffsetY * ((double) (bh > 0 ? bh : i2));
         }
-        final java.lang.String key = guide[0];
-        final java.lang.String text = guide[1];
+        java.lang.String extra = "";
+        java.lang.String extraKey = "";
+        com.instinct.videorecorder.MpFaceMesh.Mesh meshNow = this.lastMesh;
+        if (meshNow != null && meshNow.found && has) {
+            double d = meshNow.yawDeg;
+            if (this.yawState == 0) {
+                if (d > 25.0d) {
+                    this.yawState = 1;
+                } else if (d < -25.0d) {
+                    this.yawState = 2;
+                }
+            } else if (this.yawState == 1) {
+                if (d < 15.0d) {
+                    this.yawState = 0;
+                }
+            } else if (d > -15.0d) {
+                this.yawState = 0;
+            }
+            double d2 = meshNow.pitchRatio;
+            if (this.pitchState == 0) {
+                if (d2 > 1.0d) {
+                    this.pitchState = 1;
+                } else if (d2 < 0.6d) {
+                    this.pitchState = 2;
+                }
+            } else if (this.pitchState == 1) {
+                if (d2 < 0.9d) {
+                    this.pitchState = 0;
+                }
+            } else if (d2 > 0.7d) {
+                this.pitchState = 0;
+            }
+            double abs = java.lang.Math.abs(meshNow.rollDeg);
+            if (this.rollState == 0) {
+                if (abs > 12.0d) {
+                    this.rollState = 1;
+                }
+            } else if (abs < 7.0d) {
+                this.rollState = 0;
+            }
+            if (com.instinct.videorecorder.Guide.centred(guide[0])) {
+                if (this.yawState == 1) {
+                    extra = extra + " Turn your head right.";
+                    extraKey = extraKey + "|yaw=left";
+                } else if (this.yawState == 2) {
+                    extra = extra + " Turn your head left.";
+                    extraKey = extraKey + "|yaw=right";
+                }
+                if (this.pitchState == 1) {
+                    extra = extra + " Chin up a little.";
+                    extraKey = extraKey + "|chin=up";
+                } else if (this.pitchState == 2) {
+                    extra = extra + " Chin down a little.";
+                    extraKey = extraKey + "|chin=down";
+                }
+                if (this.rollState == 1) {
+                    extra = extra + " Keep your head straight.";
+                    extraKey = extraKey + "|tilt=yes";
+                }
+            }
+        } else if (!has) {
+            this.yawState = 0;
+            this.pitchState = 0;
+            this.rollState = 0;
+        }
+        com.instinct.videorecorder.MpSeg.Reading segNow = this.lastSeg;
+        if (segNow != null && segNow.ok && segNow.backlit) {
+            extra = extra + " The light is behind you. Turn around.";
+            extraKey = extraKey + "|backlit=yes";
+        }
+        final java.lang.String key = guide[0] + extraKey;
+        final java.lang.String text = extra.isEmpty() ? guide[1] : guide[1] + extra;
         final boolean changed = true ^ key.equals(this.lastVerdictKey);
         this.lastVerdictKey = key;
         this.lastVerdictText = text;
