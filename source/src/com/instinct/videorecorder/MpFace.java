@@ -49,6 +49,9 @@ public final class MpFace {
     public volatile String status = "starting";
     public volatile long loadMs = -1;
     public volatile long lastMs = -1;
+    /** How many centre crop passes have run, and how many of them found a face. */
+    public volatile int cropRuns;
+    public volatile int cropHits;
 
     /** Brightness image from the last detection, upright, for light checks. */
     public int[] lastGray;
@@ -66,7 +69,7 @@ public final class MpFace {
             FaceDetector.FaceDetectorOptions options = FaceDetector.FaceDetectorOptions.builder()
                     .setBaseOptions(base)
                     .setRunningMode(RunningMode.IMAGE)
-                    .setMinDetectionConfidence(0.35f)
+                    .setMinDetectionConfidence(0.25f)
                     .setMinSuppressionThreshold(0.3f)
                     .build();
             m.detector = FaceDetector.createFromOptions(ctx, options);
@@ -96,6 +99,55 @@ public final class MpFace {
         lastGray = gray;
         lastW = gw;
         lastH = gh;
+        return detectGray(gray, gw, gh);
+    }
+
+    /**
+     * A second, magnified look at the middle of the frame, for a face that is too far away to fill
+     * enough of the full frame for this model. The centre half of the frame is taken at twice the
+     * usual resolution, so a small far face is twice as wide to the detector, and the boxes are
+     * mapped back into full frame coordinates so everything downstream sees normal numbers.
+     */
+    public List<Tracker.Det> detectCentreCrop(byte[] y, int width, int height, int rotation) {
+        if (detector == null || !ready) {
+            return null;
+        }
+        int[] dims = new int[2];
+        int[] big = FrameGray.nv21ToGrayWidth(y, width, height, rotation, WORK_WIDTH * 2, dims);
+        int gw = dims[0];
+        int gh = dims[1];
+        if (gw < 8 || gh < 8) {
+            return null;
+        }
+        int cw = gw / 2;
+        int ch = gh / 2;
+        int x0 = (gw - cw) / 2;
+        int y0 = (gh - ch) / 2;
+        int[] crop = new int[cw * ch];
+        for (int r = 0; r < ch; r++) {
+            java.lang.System.arraycopy(big, (y0 + r) * gw + x0, crop, r * cw, cw);
+        }
+        List<Tracker.Det> dets = detectGray(crop, cw, ch);
+        if (dets == null) {
+            return null;
+        }
+        for (Tracker.Det d : dets) {
+            d.x = (x0 + (d.x * cw)) / gw;
+            d.y = (y0 + (d.y * ch)) / gh;
+            d.w = (d.w * cw) / gw;
+            d.h = (d.h * ch) / gh;
+        }
+        return dets;
+    }
+
+    /** Runs the detector on a grey image and returns boxes normalised to that image. */
+    private List<Tracker.Det> detectGray(int[] gray, int gw, int gh) {
+        if (detector == null || !ready) {
+            return null;
+        }
+        if (gw <= 0 || gh <= 0) {
+            return null;
+        }
         if (bitmap == null || bw != gw || bh != gh) {
             bitmap = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888);
             argb = new int[gw * gh];

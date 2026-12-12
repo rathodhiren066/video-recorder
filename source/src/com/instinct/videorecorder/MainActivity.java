@@ -1012,6 +1012,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean lastTakePlayable;
     private int ttsInitError = 0;
     private long lastCentredAt;
+    private int cropPassRuns;
+    private int cropPassHits;
     private final com.instinct.videorecorder.CentreCueGate cueGate = new com.instinct.videorecorder.CentreCueGate();
     private android.media.AudioTrack chimeTrack;
     private android.media.AudioTrack beepTrack;
@@ -1380,6 +1382,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
+        sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
         if (snap != null) {
             sb.append("Last analysed frame: ").append(this.lastVerdictAt == 0 ? "none yet" : secs(ageMs(uptimeMillis, this.lastVerdictAt)) + " s ago").append(", brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
@@ -2181,6 +2184,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 bright = mpFace.lastGray;
                 bw = mpFace.lastW;
                 bh = mpFace.lastH;
+                if (dets != null && dets.isEmpty() && this.frameSeq % 3 == 0 && this.analyseRate(uptimeMillis) >= 5.5d) {
+                    java.util.List<com.instinct.videorecorder.Tracker.Det> cropDets = null;
+                    try {
+                        cropDets = mpFace.detectCentreCrop(bArr, i, i2, i3);
+                    } catch (java.lang.Throwable thCrop) {
+                        android.util.Log.w(TAG, "centre crop pass failed", thCrop);
+                    }
+                    if (cropDets != null && !cropDets.isEmpty()) {
+                        dets = cropDets;
+                        this.detectorUsed = "advanced, centre crop";
+                        this.cropPassHits++;
+                    }
+                    this.cropPassRuns++;
+                }
             } catch (java.lang.Throwable th) {
                 this.mpBroken = true;
                 this.logEvent("advanced detector failed, falling back: " + th);
