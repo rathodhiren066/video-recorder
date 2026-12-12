@@ -84,6 +84,27 @@ public final class MpFace {
         return m;
     }
 
+    /**
+     * Turns the frame into the small upright grey image without running the detector.
+     *
+     * Used on the frames where the face is already being followed, so the landmarker and the
+     * light reading still get a fresh picture while the detector's 20 to 30 ms is not spent.
+     */
+    public boolean grab(byte[] y, int width, int height, int rotation) {
+        if (!ready) {
+            return false;
+        }
+        int[] dims = new int[2];
+        int[] gray = FrameGray.nv21ToGrayWidth(y, width, height, rotation, WORK_WIDTH, dims);
+        if (dims[0] <= 0 || dims[1] <= 0 || gray == null) {
+            return false;
+        }
+        lastGray = gray;
+        lastW = dims[0];
+        lastH = dims[1];
+        return true;
+    }
+
     /** Returns detections as normalised upright boxes, or null when the detector cannot run. */
     public List<Tracker.Det> detect(byte[] y, int width, int height, int rotation) {
         if (detector == null || !ready) {

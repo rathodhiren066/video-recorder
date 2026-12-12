@@ -144,6 +144,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean modelReady = false;
     private long lastSweepAt = 0;
     private int frameSeq = 0;
+    private long lastDetAt = 0L;
+    private int detRuns = 0;
+    private int detSkips = 0;
+    private final com.instinct.videorecorder.DistanceCheck distanceCheck = new com.instinct.videorecorder.DistanceCheck();
+    private final com.instinct.videorecorder.PoseCheck poseCheck = new com.instinct.videorecorder.PoseCheck();
+    private volatile boolean poseUsingMatrix = false;
+    private volatile int matrixPoseSeen = 0;
+    private volatile double matrixYawDeg = 0.0d;
+    private volatile double matrixPitchDeg = 0.0d;
+    private volatile double matrixRollDeg = 0.0d;
+    private volatile double matrixDistanceCm = 0.0d;
+    private volatile double landmarkYawDeg = 0.0d;
+    private volatile double landmarkRollDeg = 0.0d;
+    private volatile double landmarkDistanceCm = 0.0d;
     private int searchMode = 0;
     private long lastFullSweepAt = 0;
     private boolean rotLocked = false;
@@ -1179,6 +1193,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .putFloat("spot_cy", (float) this.lastBestCy)
                 .putFloat("spot_w", (float) this.lastBestW)
                 .putFloat("spot_dist", (float) dist)
+                .putString("spot_dist_src", this.distanceCheck.using() ? "matrix" : "eyes")
                 .putInt("spot_cam", this.facing)
                 .apply();
         logEvent("good spot saved");
@@ -1413,7 +1428,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Headphones: ").append(this.headphonesSeen ? "seen, so the long tone may run during a take" : "none seen, so a take gets the short chime only").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
-        sb.append("Detector: ").append(detectorLine()).append(", detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
+        sb.append("Pose: ")
+                .append(this.poseUsingMatrix ? "using the landmarker's 3D matrix angles, they agreed with the landmarks" : "using the landmark angles, the matrix has not agreed yet or disagreed")
+                .append(", matrix yaw ").append(java.lang.Math.round(this.matrixYawDeg)).append(" deg against landmark yaw ").append(java.lang.Math.round(this.landmarkYawDeg)).append(" deg")
+                .append(", matrix roll ").append(java.lang.Math.round(this.matrixRollDeg)).append(" deg against landmark roll ").append(java.lang.Math.round(this.landmarkRollDeg)).append(" deg")
+                .append(", matrix pitch ").append(java.lang.Math.round(this.matrixPitchDeg)).append(" deg (not used for any spoken line yet)")
+                .append(", matrix distance ").append(java.lang.Math.round(this.matrixDistanceCm)).append(" cm against eye spacing ").append(java.lang.Math.round(this.landmarkDistanceCm)).append(" cm")
+                .append(", distance in use: ").append(this.distanceCheck.using() ? "the landmarker's own" : "the eye spacing")
+                .append(", matrix readings seen ").append(this.matrixPoseSeen)
+                .append(", checks passed ").append(this.distanceCheck.good()).append(" of ").append(this.distanceCheck.seen()).append("\n");
+        sb.append("Detector: ").append(detectorLine()).append(", ran ").append(this.detRuns).append(" times, left out of ").append(this.detSkips).append(" frames because the face was already being followed, detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
         if (snap != null) {
             sb.append("Last analysed frame: ").append(this.lastVerdictAt == 0 ? "none yet" : secs(ageMs(uptimeMillis, this.lastVerdictAt)) + " s ago").append(", brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
             if (snap.boxes > 0) {
@@ -2203,6 +2227,73 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /*
         Code decompiled incorrectly, please refer to instructions dump.
     */
+    /**
+     * Whether the detector can be left out of this frame.
+     *
+     * Once his face is locked and has been seen in the last 400 ms, and it is nowhere near an
+     * edge of the frame, the tracker already knows where it is: the detector would only confirm
+     * it. Leaving it out frees 20 to 30 ms on that frame, which is what pays for the pose work
+     * and takes heat out of a long take. The detector still runs at least once every third frame,
+     * the moment the lock is lost, and whenever the landmarker says the face has gone.
+     */
+    private boolean canSkipDetect(long now) {
+        if (!this.tracker.isLocked()) {
+            return false;
+        }
+        if (this.lastDetAt <= 0L || now - this.lastDetAt > 400L) {
+            return false;
+        }
+        com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
+        if (m != null && !m.found) {
+            return false;
+        }
+        double cx = this.lastBestCx;
+        double cy = this.lastBestCy;
+        double w = this.lastBestW;
+        if (w <= 0.0d) {
+            return false;
+        }
+        if (cx < 0.12d || cx > 0.88d || cy < 0.12d || cy > 0.88d || w > 0.6d) {
+            return false;
+        }
+        return this.frameSeq % 3 != 0;
+    }
+
+    /**
+     * Replaces the guessed numbers with the landmarker's own 3D ones, but only after they have
+     * been checked against the numbers this app already trusts.
+     */
+    private void applyMatrixPose(com.instinct.videorecorder.MpFaceMesh.Mesh m) {
+        if (m == null || !m.found) {
+            return;
+        }
+        m.yawLandmarkDeg = m.yawDeg;
+        m.rollLandmarkDeg = m.rollDeg;
+        m.distanceLandmarkCm = m.distanceCm;
+        this.landmarkYawDeg = m.yawDeg;
+        this.landmarkRollDeg = m.rollDeg;
+        this.landmarkDistanceCm = m.distanceCm;
+        com.instinct.videorecorder.MatrixPose.Pose pose = com.instinct.videorecorder.MatrixPose.from(m.matrix);
+        if (!pose.ok) {
+            return;
+        }
+        this.matrixPoseSeen++;
+        this.matrixYawDeg = pose.yawDeg;
+        this.matrixPitchDeg = pose.pitchDeg;
+        this.matrixRollDeg = pose.rollDeg;
+        this.matrixDistanceCm = pose.distanceCm;
+        double eye = m.distanceLandmarkCm;
+        boolean plausible = pose.distanceCm >= 15.0d && pose.distanceCm <= 250.0d && (eye <= 0.0d || (pose.distanceCm / eye >= 0.4d && pose.distanceCm / eye <= 2.5d));
+        if (this.distanceCheck.offer(plausible)) {
+            m.distanceCm = pose.distanceCm;
+        }
+        this.poseUsingMatrix = this.poseCheck.offer(pose.yawDeg, m.yawLandmarkDeg, pose.rollDeg, m.rollLandmarkDeg);
+        if (this.poseUsingMatrix) {
+            m.yawDeg = pose.yawDeg;
+            m.rollDeg = pose.rollDeg;
+        }
+    }
+
     public void analyseFrame(byte[] bArr, int i, int i2, int i3) {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
         this.frameSeq++;
@@ -2216,9 +2307,27 @@ public class MainActivity extends android.app.Activity implements android.view.S
         int bw = 0;
         int bh = 0;
         com.instinct.videorecorder.MpFace mpFace = this.mp;
-        if (mpFace != null && mpFace.ready && !this.mpBroken) {
+        boolean skippedDetect = false;
+        if (mpFace != null && mpFace.ready && !this.mpBroken && this.canSkipDetect(uptimeMillis)) {
+            try {
+                if (mpFace.grab(bArr, i, i2, i3)) {
+                    skippedDetect = true;
+                    this.detSkips++;
+                    this.detectorUsed = "advanced, following";
+                    bright = mpFace.lastGray;
+                    bw = mpFace.lastW;
+                    bh = mpFace.lastH;
+                }
+            } catch (java.lang.Throwable thGrab) {
+                android.util.Log.w(TAG, "brightness grab failed", thGrab);
+                skippedDetect = false;
+            }
+        }
+        if (!skippedDetect && mpFace != null && mpFace.ready && !this.mpBroken) {
             try {
                 dets = mpFace.detect(bArr, i, i2, i3);
+                this.lastDetAt = uptimeMillis;
+                this.detRuns++;
                 this.detectorUsed = "advanced";
                 bright = mpFace.lastGray;
                 bw = mpFace.lastW;
@@ -2292,6 +2401,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     this.meshRecentIdx++;
                 }
                 if (meshResult != null) {
+                    applyMatrixPose(meshResult);
                     this.lastMesh = meshResult;
                     this.meshAt = uptimeMillis;
                     this.meshMs = (int) meshModel.lastMs;
@@ -2318,6 +2428,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
+        if (skippedDetect) {
+            return;
+        }
         int faceCount = countFaces(dets, 0.06d);
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis, faceCount);
         this.lastMovePx = state.movedPx;
@@ -2357,7 +2470,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 double spotCx = this.prefs.getFloat("spot_cx", 0.5f);
                 double spotCy = this.prefs.getFloat("spot_cy", 0.45f);
                 double spotW = this.prefs.getFloat("spot_w", 0.3f);
-                double spotDist = this.prefs.getFloat("spot_dist", 0.0f);
+                double spotDist = (this.distanceCheck.using() ? "matrix" : "eyes").equals(this.prefs.getString("spot_dist_src", "")) ? this.prefs.getFloat("spot_dist", 0.0f) : 0.0d;
                 double dx = (bx + (bwd / 2.0d)) - spotCx;
                 double dy = (by + (bhd / 2.0d)) - spotCy;
                 com.instinct.videorecorder.MpFaceMesh.Mesh meshSpot = this.lastMesh;

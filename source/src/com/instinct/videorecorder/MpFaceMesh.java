@@ -42,6 +42,10 @@ public final class MpFaceMesh {
         public double smile;
         public double eyesOpen;
         public float[] matrix;
+        /** What the landmark geometry said, kept so the matrix numbers can be checked against it. */
+        public double yawLandmarkDeg;
+        public double rollLandmarkDeg;
+        public double distanceLandmarkCm;
     }
 
     private FaceLandmarker landmarker;
