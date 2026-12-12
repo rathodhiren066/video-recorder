@@ -686,7 +686,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.settingsPanel = linearLayout4;
         linearLayout4.setOrientation(1);
         android.widget.TextView textView1 = new android.widget.TextView(this);
-        trLabel(textView1, "Guidance language");
+        // The header of the language picker stays in Latin letters in every language, like the
+        // three names under it, because his TalkBack engine does not voice the other scripts.
+        textView1.setText("Guidance language");
+        textView1.setContentDescription("Guidance language");
         textView1.setTextColor(-3355444);
         textView1.setTextSize(16.0f);
         this.settingsPanel.addView(textView1);
@@ -695,7 +698,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         arrayAdapter0.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         this.langSpinner.setAdapter((android.widget.SpinnerAdapter) arrayAdapter0);
         this.langSpinner.setSelection(com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.HI ? 1 : com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.GU ? 2 : 0);
-        this.langSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance language. English is the default"));
+        this.langSpinner.setContentDescription("Guidance language: " + com.instinct.videorecorder.Lang.name(com.instinct.videorecorder.Lang.current));
         this.langSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() { // from class: com.instinct.videorecorder.MainActivity.21
             @Override // android.widget.AdapterView.OnItemSelectedListener
             public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
@@ -959,7 +962,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
-    static final java.lang.String[] LANG_UI = {"English", "\u0939\u093f\u0928\u094d\u0926\u0940", "\u0a97\u0ac1\u0a9c\u0ab0\u0abe\u0aa4\u0ac0"};
+    static final java.lang.String[] LANG_UI = {"English", "Hindi", "Gujarati"};
 
     private void trLabel(android.widget.TextView textView, java.lang.String str) {
         textView.setText(com.instinct.videorecorder.Lang.tr(str));
@@ -1017,7 +1020,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.repeatSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance repeat speed"));
         }
         if (this.langSpinner != null) {
-            this.langSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr("Guidance language"));
+            this.langSpinner.setContentDescription("Guidance language: " + com.instinct.videorecorder.Lang.name(com.instinct.videorecorder.Lang.current));
         }
         if (this.elapsedView != null && this.elapsedShown >= 0) {
             java.lang.String text2 = com.instinct.videorecorder.Lang.elapsedText(this.elapsedShown);

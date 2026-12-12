@@ -12,12 +12,16 @@ public final class Lang {
 
     public static volatile int current = EN;
 
+    /**
+     * The language names in Latin letters on purpose: TalkBack's engine does not voice Devanagari
+     * or Gujarati script on his phone, so a picker written in that script is silent to him.
+     */
     public static String name(int lang) {
         if (lang == HI) {
-            return "हिंदी";
+            return "Hindi";
         }
         if (lang == GU) {
-            return "ગુજરાતી";
+            return "Gujarati";
         }
         return "English";
     }
