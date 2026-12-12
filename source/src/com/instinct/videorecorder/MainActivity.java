@@ -566,11 +566,36 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private void centreCue() {
         this.centredTones++;
         this.buzzCentred();
-        if (this.recording) {
-            playShortChime();
-        } else {
+        if (!this.recording) {
             startBeep();
+        } else if (this.headphonesOn()) {
+            startBeep();
+        } else {
+            playShortChime();
         }
+    }
+
+    /**
+     * True when the sound is going to headphones or a wired headset, so a tone cannot reach the
+     * microphone that is recording him. Bluetooth is left out on purpose: a Bluetooth speaker
+     * would put the tone straight back into the room.
+     */
+    private boolean headphonesOn() {
+        try {
+            android.media.AudioManager audioManager = (android.media.AudioManager) getSystemService("audio");
+            if (audioManager == null) {
+                return false;
+            }
+            for (android.media.AudioDeviceInfo device : audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int type = device.getType();
+                if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+                    this.headphonesSeen = true;
+                    return true;
+                }
+            }
+        } catch (java.lang.Throwable th) {
+        }
+        return false;
     }
 
     /** The short two note chime, played through one track that is reused every time. */
@@ -1013,6 +1038,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int ttsInitError = 0;
     private long lastCentredAt;
     private int cropPassRuns;
+    private boolean headphonesSeen;
+    private int quietSkips;
+    private long lastSpotSayAt;
     private int cropPassHits;
     private final com.instinct.videorecorder.CentreCueGate cueGate = new com.instinct.videorecorder.CentreCueGate();
     private android.media.AudioTrack chimeTrack;
@@ -1382,6 +1410,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
+        sb.append("Headphones: ").append(this.headphonesSeen ? "seen, so the long tone may run during a take" : "none seen, so a take gets the short chime only").append("\n");
+        sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", detector pass ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", full analysis ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average").append(", ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" analyses a second").append("\n");
         if (snap != null) {
@@ -1582,13 +1612,22 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastGuideAt = uptimeMillis;
         boolean centred = com.instinct.videorecorder.Guide.centred(str);
         boolean wasCentred = com.instinct.videorecorder.Guide.centred(this.spokenKey);
+        java.lang.String previousKey = this.spokenKey;
         this.spokenKey = str;
         this.lastGuideText = str2;
 
         if (centred) {
             this.lastCentredAt = uptimeMillis;
         }
-        speak(str2, true);
+        boolean quiet = com.instinct.videorecorder.QuietDrift.nearCentre(previousKey) && com.instinct.videorecorder.QuietDrift.nearCentre(str);
+        if (this.spotCoaching) {
+            quiet = true;
+        }
+        if (quiet) {
+            this.quietSkips++;
+        } else {
+            speak(str2, true);
+        }
     }
 
     /**
@@ -2330,8 +2369,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     this.pendingSpotText = "You are back at your saved spot.";
                     this.pendingSpotSay = true;
                     this.logEvent("back at the saved spot");
-                } else if (!line.equals(this.spotSpokenKey)) {
+                } else if (!line.equals(this.spotSpokenKey) && uptimeMillis - this.lastSpotSayAt >= 3000L) {
                     this.spotSpokenKey = line;
+                    this.lastSpotSayAt = uptimeMillis;
                     this.pendingSpotText = line;
                     this.pendingSpotSay = true;
                 }
