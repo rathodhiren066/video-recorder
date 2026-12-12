@@ -113,11 +113,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile com.instinct.videorecorder.MpFaceMesh mesh;
     private volatile com.instinct.videorecorder.MpSeg seg;
     private boolean meshBroken;
-    private boolean segBroken;
+    private volatile boolean segBroken;
     private int meshMs;
-    private int segMs;
+    private volatile int segMs;
     private int segFrame;
-    private int segRuns;
+    private volatile int segRuns;
     private int yawState;
     private int pitchState;
     private int rollState;
@@ -137,6 +137,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile com.instinct.videorecorder.MpFaceMesh.Mesh lastMesh;
     private volatile long meshAt;
     private volatile com.instinct.videorecorder.MpSeg.Reading lastSeg;
+    private final java.util.concurrent.ExecutorService segPool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    volatile boolean segBusy = false;
+    volatile int segSkippedBusy = 0;
+    volatile long lastDetBlockMs = -1L;
+    volatile long lastMeshBlockMs = -1L;
+    volatile long lastSegBlockMs = -1L;
+    volatile long lastRestMs = -1L;
     private double lastOffsetX;
     private double lastOffsetY;
     private double lastOffsetPxX;
@@ -1358,6 +1365,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", average wait before an analysis started ").append(this.taskCount <= 0 ? "unknown" : (this.queueWaitSum / this.taskCount) + " ms")
                 .append(", average time on the analysis thread ").append(this.taskCount <= 0 ? "unknown" : (this.taskSum / this.taskCount) + " ms")
                 .append(", longest gap between starts ").append(this.longestGapMs).append(" ms\n");
+        sb.append("Frame budget: whole frame ").append(this.lastRestMs >= 0 ? this.lastRestMs + " ms on the last one" : "unknown")
+                .append(", ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average")
+                .append(", brightness and detector ").append(this.lastDetBlockMs < 0 ? "unknown" : this.lastDetBlockMs + " ms")
+                .append(", landmarker ").append(this.lastMeshBlockMs < 0 ? "unknown" : this.lastMeshBlockMs + " ms on the frames it runs")
+                .append(", light check handed to its own thread in ").append(this.lastSegBlockMs < 0 ? "unknown" : this.lastSegBlockMs + " ms")
+                .append(", light check last call ").append(this.segMs).append(" ms")
+                .append(", light checks skipped because one was still running ").append(this.segSkippedBusy)
+                .append(", camera ").append(this.previewWidth).append(" by ").append(this.previewHeight).append("\n");
         sb.append("Camera: ").append(java.lang.Math.round((i / 3.0d) * 10.0d) / 10.0d).append(" frames a second now, ").append(this.framesTotal).append(" since the camera opened, last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
         sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
@@ -1524,6 +1539,32 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /*
         Code decompiled incorrectly, please refer to instructions dump.
     */
+    /**
+     * Runs the light check on its own thread.
+     *
+     * The light check reads how much of the frame is him and how bright he is against the
+     * background, which changes over seconds, not frames. Making the framing loop wait for it
+     * held the whole analysis back: the loop is what keeps the guidance and the tone up to his
+     * movement, so it must never queue behind the light. It runs on its own thread now, on the
+     * same frames as before, and a frame is skipped only if the previous check has not finished.
+     */
+    void segRun(com.instinct.videorecorder.MpSeg model, int[] gray, int width, int height) {
+        try {
+            this.segRuns++;
+            com.instinct.videorecorder.MpSeg.Reading reading = model.measure(gray, width, height);
+            if (reading != null) {
+                this.lastSeg = reading;
+                this.segMs = (int) model.lastMs;
+            }
+        } catch (java.lang.Throwable th) {
+            this.segBroken = true;
+            this.logEvent("selfie segmenter failed: " + th);
+            android.util.Log.w(TAG, "selfie segmenter failed", th);
+        } finally {
+            this.segBusy = false;
+        }
+    }
+
     /** Called on the analysis thread as a frame's work starts, so the wait before it can be seen. */
     long noteTaskStart(long submittedAt) {
         long startedAt = android.os.SystemClock.uptimeMillis();
@@ -2452,11 +2493,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
+        this.lastDetBlockMs = this.lastAnalyseMs;
         this.lastRotUsed = i3;
         this.segFrame++;
         int frameNo = this.segFrame;
         com.instinct.videorecorder.MpFaceMesh meshModel = this.mesh;
         if (meshModel != null && meshModel.ready && !this.meshBroken && bright != null && bw > 0 && bh > 0 && frameNo % 3 == 1) {
+            long meshStartedAt = android.os.SystemClock.uptimeMillis();
             try {
                 com.instinct.videorecorder.MpFaceMesh.Mesh meshResult = meshModel.detect(bright, bw, bh, this.focalMm, (i3 == 90 || i3 == 270) ? this.sensorHmm : this.sensorWmm);
                 synchronized (this.meshRecent) {
@@ -2474,23 +2517,34 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.logEvent("face landmarker failed: " + th);
                 android.util.Log.w(TAG, "face landmarker failed", th);
             }
+            this.lastMeshBlockMs = android.os.SystemClock.uptimeMillis() - meshStartedAt;
         }
+        long segStartedAt = android.os.SystemClock.uptimeMillis();
         com.instinct.videorecorder.MpSeg segModel = this.seg;
         if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && frameNo % 3 == 0) {
-            try {
-                this.segRuns++;
-                com.instinct.videorecorder.MpSeg.Reading segReading = segModel.measure(bright, bw, bh);
-                if (segReading != null) {
-                    this.lastSeg = segReading;
-                    this.segMs = (int) segModel.lastMs;
+            if (this.segBusy) {
+                this.segSkippedBusy++;
+            } else {
+                this.segBusy = true;
+                final com.instinct.videorecorder.MpSeg segForTask = segModel;
+                final int[] grayForTask = bright;
+                final int segW = bw;
+                final int segH = bh;
+                try {
+                    this.segPool.execute(new java.lang.Runnable() {
+                        @Override // java.lang.Runnable
+                        public void run() {
+                            segRun(segForTask, grayForTask, segW, segH);
+                        }
+                    });
+                } catch (java.lang.Throwable th) {
+                    this.segBusy = false;
                 }
-            } catch (java.lang.Throwable th) {
-                this.segBroken = true;
-                this.logEvent("selfie segmenter failed: " + th);
-                android.util.Log.w(TAG, "selfie segmenter failed", th);
             }
         }
+        this.lastSegBlockMs = android.os.SystemClock.uptimeMillis() - segStartedAt;
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
+        this.lastRestMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
         if (skippedDetect) {
             synchronized (this.analyseRecent) {
                 this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
@@ -3292,6 +3346,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.bgThread = null;
         }
         this.detectPool.shutdownNow();
+        this.segPool.shutdownNow();
         android.speech.tts.TextToSpeech textToSpeech = this.tts;
         if (textToSpeech != null) {
             textToSpeech.stop();
