@@ -99,6 +99,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int distState;
     private String summaryKey = "";
     private String lastSummary = "";
+    private long summaryAt;
+    private final long[] meshRecent = new long[20];
+    private int meshRecentIdx;
+    private final long[] analyseTimes = new long[64];
+    private int analyseIdx;
     private double focalMm;
     private double sensorWmm;
     private double sensorHmm;
@@ -155,6 +160,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int qualitySel = 0;
     private int repeatIndex = 0;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.lang.Runnable summaryTick = new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.19
+        @Override // java.lang.Runnable
+        public void run() {
+            try {
+                com.instinct.videorecorder.MainActivity.this.maybeSummarise();
+            } catch (java.lang.Throwable th) {
+            }
+            com.instinct.videorecorder.MainActivity.this.ui.postDelayed(this, 500L);
+        }
+    };
     private final java.lang.Runnable repeatTick = new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.20
         @Override // java.lang.Runnable
         public void run() {
@@ -337,6 +352,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         buildUi();
         this.ui.postDelayed(this.repeatTick, 1200L);
+        this.ui.postDelayed(this.summaryTick, 3000L);
         new java.lang.Thread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.2
             @Override // java.lang.Runnable
             public void run() {
@@ -885,7 +901,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? ageMs(uptimeMillis, this.lastFaceAt) + " ms ago" : "never").append("\n");
         sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
-        sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
+        sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", said ").append(this.summaryAt == 0 ? "never" : ageMs(uptimeMillis, this.summaryAt) + " ms ago").append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
@@ -915,6 +931,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", smile ").append(java.lang.Math.round(meshReport.smile * 100.0d) / 100.0d)
                     .append(", eyes open ").append(java.lang.Math.round(meshReport.eyesOpen * 100.0d) / 100.0d)
                     .append(", ").append(this.meshMs).append(" ms")
+                    .append(", average ").append(this.meshAverage() < 0 ? "unknown" : this.meshAverage() + " ms").append(" and worst ").append(this.meshWorst() < 0 ? "unknown" : this.meshWorst() + " ms").append(" over the last ").append(this.meshRecentCount()).append(" calls, every third frame")
                     .append(", pose matrix ").append(meshReport.matrix == null ? "none" : java.lang.Math.round(meshReport.matrix[0] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[1] * 100.0d) / 100.0d + " " + java.lang.Math.round(meshReport.matrix[2] * 100.0d) / 100.0d);
         }
         sb.append("\n");
@@ -938,7 +955,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", runs ").append(this.segRuns);
         }
         sb.append("\n");
-        sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
+        sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append(", analyses ").append(java.lang.Math.round(analyseRate(uptimeMillis) * 10.0d) / 10.0d).append(" a second").append("\n");
         if (snap != null) {
             sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
             if (snap.boxes > 0) {
@@ -997,11 +1014,58 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /*
         Code decompiled incorrectly, please refer to instructions dump.
     */
+    /** Analyses per second over the last three seconds. */
+    private double analyseRate(long now) {
+        synchronized (this.analyseTimes) {
+            int n = java.lang.Math.min(this.analyseIdx, this.analyseTimes.length);
+            int count = 0;
+            for (int i = 0; i < n; i++) {
+                if (now - this.analyseTimes[i] <= 3000L) {
+                    count++;
+                }
+            }
+            return count / 3.0d;
+        }
+    }
+
+    private int meshRecentCount() {
+        synchronized (this.meshRecent) {
+            return java.lang.Math.min(this.meshRecentIdx, this.meshRecent.length);
+        }
+    }
+
+    private long meshAverage() {
+        synchronized (this.meshRecent) {
+            int n = java.lang.Math.min(this.meshRecentIdx, this.meshRecent.length);
+            if (n <= 0) {
+                return -1;
+            }
+            long sum = 0;
+            for (int i = 0; i < n; i++) {
+                sum += this.meshRecent[i];
+            }
+            return sum / n;
+        }
+    }
+
+    private long meshWorst() {
+        synchronized (this.meshRecent) {
+            int n = java.lang.Math.min(this.meshRecentIdx, this.meshRecent.length);
+            long worst = -1;
+            for (int i = 0; i < n; i++) {
+                if (this.meshRecent[i] > worst) {
+                    worst = this.meshRecent[i];
+                }
+            }
+            return worst;
+        }
+    }
+
     /** One sentence, said once the frame settles, telling him what the camera sees. */
     private String settleSummary() {
         com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
         com.instinct.videorecorder.MpSeg.Reading seg = this.lastSeg;
-        return com.instinct.videorecorder.Talk.summarySentence(m != null && m.found, m == null ? 0.0d : m.distanceCm, seg != null && seg.ok, seg != null && seg.ok && seg.backlit, this.darkState, this.yawState, this.pitchState, this.rollState);
+        return com.instinct.videorecorder.Talk.summarySentence(this.lastVerdictKey, m != null && m.found, m == null ? 0.0d : m.distanceCm, this.distState, seg != null && seg.ok, seg != null && seg.ok && seg.backlit, this.darkState, this.yawState, this.pitchState, this.rollState);
     }
 
     public void speakDiagnostics() {
@@ -1071,27 +1135,32 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.playCentredTone();
         }
         speak(str2, true);
-        if (centred && !str.contains("|yaw=") && !str.contains("|chin=") && !str.contains("|tilt=") && !str.contains("|dist=") && !str.contains("|backlit=")) {
-            final java.lang.String settleKey = str;
-            this.status.postDelayed(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
-                @Override // java.lang.Runnable
-                public void run() {
-                    com.instinct.videorecorder.MainActivity a = com.instinct.videorecorder.MainActivity.this;
-                    if (settleKey == null || !settleKey.equals(a.spokenKey)) {
-                        return;
-                    }
-                    if (settleKey.equals(a.summaryKey)) {
-                        return;
-                    }
-                    if (android.os.SystemClock.uptimeMillis() < a.quietUntil) {
-                        return;
-                    }
-                    a.summaryKey = settleKey;
-                    a.lastSummary = a.settleSummary();
-                    a.speak(a.lastSummary, false);
-                }
-            }, 2000L);
+    }
+
+    /**
+     * The status sentence. Said two seconds after the guidance for the current state was
+     * spoken, then again whenever the state changes, and every 20 seconds while it does not,
+     * so it is a status he can wait for rather than a loop.
+     */
+    private void maybeSummarise() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now < this.quietUntil) {
+            return;
         }
+        java.lang.String key = this.lastVerdictKey;
+        if (!com.instinct.videorecorder.Talk.summaryWanted(key)) {
+            return;
+        }
+        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
+            return;
+        }
+        if (key.equals(this.summaryKey) && now - this.summaryAt < 20000L) {
+            return;
+        }
+        this.summaryKey = key;
+        this.summaryAt = now;
+        this.lastSummary = this.settleSummary();
+        this.speak(this.lastSummary, true);
     }
 
     private void speak(java.lang.String str, boolean z) {
@@ -1620,6 +1689,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     public void analyseFrame(byte[] bArr, int i, int i2, int i3) {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
         this.frameSeq++;
+        synchronized (this.analyseTimes) {
+            this.analyseTimes[this.analyseIdx % this.analyseTimes.length] = uptimeMillis;
+            this.analyseIdx++;
+        }
         long t0 = android.os.SystemClock.uptimeMillis();
         java.util.List<com.instinct.videorecorder.Tracker.Det> dets = null;
         int[] bright = null;
@@ -1668,10 +1741,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
         this.lastRotUsed = i3;
+        this.segFrame++;
+        int frameNo = this.segFrame;
         com.instinct.videorecorder.MpFaceMesh meshModel = this.mesh;
-        if (meshModel != null && meshModel.ready && !this.meshBroken && bright != null && bw > 0 && bh > 0) {
+        if (meshModel != null && meshModel.ready && !this.meshBroken && bright != null && bw > 0 && bh > 0 && frameNo % 3 == 1) {
             try {
                 com.instinct.videorecorder.MpFaceMesh.Mesh meshResult = meshModel.detect(bright, bw, bh, this.focalMm, (i3 == 90 || i3 == 270) ? this.sensorHmm : this.sensorWmm);
+                synchronized (this.meshRecent) {
+                    this.meshRecent[this.meshRecentIdx % this.meshRecent.length] = meshModel.lastMs;
+                    this.meshRecentIdx++;
+                }
                 if (meshResult != null) {
                     this.lastMesh = meshResult;
                     this.meshMs = (int) meshModel.lastMs;
@@ -1682,9 +1761,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 android.util.Log.w(TAG, "face landmarker failed", th);
             }
         }
-        this.segFrame++;
         com.instinct.videorecorder.MpSeg segModel = this.seg;
-        if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && this.segFrame % 3 == 0) {
+        if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && frameNo % 3 == 0) {
             try {
                 this.segRuns++;
                 com.instinct.videorecorder.MpSeg.Reading segReading = segModel.measure(bright, bw, bh);

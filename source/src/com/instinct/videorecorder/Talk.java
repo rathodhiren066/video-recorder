@@ -1,12 +1,11 @@
 package com.instinct.videorecorder;
 
 /**
- * The words for the newer spoken lines: how far he is, and the one-sentence summary said
- * once the frame settles.
+ * The words for the newer spoken lines: how far he is, and the one-sentence status.
  *
  * Kept out of Guide on purpose. Guide holds the approved guidance wording and thresholds and
  * must not change, so everything added later lives here and is only ever spoken on top of the
- * approved line, after he is already centred.
+ * approved line.
  */
 public final class Talk {
 
@@ -56,7 +55,7 @@ public final class Talk {
         return cm > 42.0d ? 0 : 2;
     }
 
-    /** What to say about the distance right now, or "" when it is fine. */
+    /** What to say about the distance as a correction, or "" when it is fine. */
     public static String distanceLine(int state) {
         if (state == 1) {
             return " Come a little closer.";
@@ -68,25 +67,73 @@ public final class Talk {
     }
 
     /**
-     * One sentence: where he stands. Said once the frame settles, so it never competes with
-     * the guidance that tells him what to do.
+     * Whether a status sentence makes sense for this state. There is nothing to report about
+     * where he stands when there is no face at all or it is too dark to see one: the guidance
+     * line already says exactly that, and repeating it as a status would be nagging.
      */
-    public static String summarySentence(boolean haveFace, double distCm, boolean lightMeasured, boolean backlit, boolean dark, int yawState, int pitchState, int rollState) {
-        StringBuilder sb = new StringBuilder("Centred");
+    public static boolean summaryWanted(String key) {
+        if (key == null || key.length() == 0) {
+            return false;
+        }
+        return !key.equals("none") && !key.equals("dark") && !key.equals("starting");
+    }
+
+    /**
+     * One sentence telling him where he stands right now, whatever the state: where the face
+     * sits, how far away it is, what the light is doing and what his head is doing.
+     */
+    public static String summarySentence(String key, boolean haveFace, double distCm, int distState, boolean lightMeasured, boolean backlit, boolean dark, int yawState, int pitchState, int rollState) {
+        StringBuilder sb = new StringBuilder();
+        String h = token(key, "h=");
+        String v = token(key, "v=");
+        String s = token(key, "s=");
+        String e = token(key, "e=");
+        if (e.length() > 0) {
+            sb.append("Face cut off at the ").append(e).append(" edge");
+        } else {
+            String hw = horizontalWords(h);
+            String vw = verticalWords(v);
+            if (hw.length() == 0 && vw.length() == 0) {
+                sb.append("Centred");
+            } else {
+                sb.append("Not centred, ");
+                if (hw.length() > 0 && vw.length() > 0) {
+                    sb.append(hw).append(" and ").append(vw);
+                } else {
+                    sb.append(hw.length() > 0 ? hw : vw);
+                }
+            }
+        }
+        String dist = "";
         if (haveFace && distCm > 0.0d) {
-            sb.append(", ").append(distanceWords(distCm));
+            if (distState == 1) {
+                dist = "a bit far, " + distanceWords(distCm);
+            } else if (distState == 2) {
+                dist = "quite close, " + distanceWords(distCm);
+            } else {
+                dist = distanceWords(distCm);
+            }
+        } else if (s.length() > 0) {
+            dist = s.indexOf("closer") >= 0 ? "too far away" : "too close";
+        }
+        if (dist.length() > 0) {
+            sb.append(", ").append(dist);
         }
         if (lightMeasured) {
-            sb.append(backlit ? ", but the light is behind you" : ", light is good");
+            sb.append(backlit ? ", the light is behind you" : ", light is good");
         } else if (dark) {
-            sb.append(", and it is a little dark");
+            sb.append(", a little dark");
         } else {
             sb.append(", light not measured yet");
         }
-        if (yawState != 0) {
-            sb.append(", head turned");
-        } else if (pitchState != 0) {
-            sb.append(", chin not level");
+        if (yawState == 1) {
+            sb.append(", head turned to your left");
+        } else if (yawState == 2) {
+            sb.append(", head turned to your right");
+        } else if (pitchState == 1) {
+            sb.append(", chin down a little");
+        } else if (pitchState == 2) {
+            sb.append(", chin up a little");
         } else if (rollState != 0) {
             sb.append(", head tilted");
         } else {
@@ -94,5 +141,52 @@ public final class Talk {
         }
         sb.append(".");
         return sb.toString();
+    }
+
+    /** Where the face sits across the frame, in words. */
+    private static String horizontalWords(String h) {
+        if (h.equals("left")) {
+            return "well over to the left";
+        }
+        if (h.equals("slightly left")) {
+            return "a little left";
+        }
+        if (h.equals("right")) {
+            return "well over to the right";
+        }
+        if (h.equals("slightly right")) {
+            return "a little right";
+        }
+        return "";
+    }
+
+    /** Where the face sits up and down. The key holds the advice, so "up" means he is low. */
+    private static String verticalWords(String v) {
+        if (v.equals("up")) {
+            return "sitting low";
+        }
+        if (v.equals("slightly up")) {
+            return "a little low";
+        }
+        if (v.equals("down")) {
+            return "sitting high";
+        }
+        if (v.equals("slightly down")) {
+            return "a little high";
+        }
+        return "";
+    }
+
+    private static String token(String key, String name) {
+        if (key == null) {
+            return "";
+        }
+        String[] parts = key.split("\\|");
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i].startsWith(name)) {
+                return parts[i].substring(name.length());
+            }
+        }
+        return "";
     }
 }
