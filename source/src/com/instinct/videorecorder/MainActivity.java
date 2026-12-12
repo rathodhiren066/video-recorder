@@ -198,6 +198,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (!com.instinct.videorecorder.MainActivity.this.recording) {
                 com.instinct.videorecorder.MainActivity.this.frameStallWarned = false;
             }
+            com.instinct.videorecorder.MainActivity.this.updateElapsedText(uptimeMillis);
             boolean z = com.instinct.videorecorder.MainActivity.this.lastFrameMs == 0 || uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameMs > 3000;
             if (z && com.instinct.videorecorder.MainActivity.this.recording && !com.instinct.videorecorder.MainActivity.this.frameStallWarned && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSayAt > 4000) {
                 com.instinct.videorecorder.MainActivity.this.frameStallWarned = true;
@@ -671,6 +672,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         android.widget.LinearLayout linearLayout3 = new android.widget.LinearLayout(this);
         this.recordPanel = linearLayout3;
         linearLayout3.setOrientation(1);
+        android.widget.TextView textView0 = new android.widget.TextView(this);
+        this.elapsedView = textView0;
+        textView0.setTextSize(20.0f);
+        this.elapsedView.setTextColor(-1);
+        this.elapsedView.setFocusable(true);
+        this.elapsedView.setFocusableInTouchMode(false);
+        this.elapsedView.setImportantForAccessibility(2);
+        this.elapsedView.setVisibility(8);
+        linearLayout2.addView(this.elapsedView);
         linearLayout2.addView(this.recordPanel);
         android.widget.LinearLayout linearLayout4 = new android.widget.LinearLayout(this);
         this.settingsPanel = linearLayout4;
@@ -940,6 +950,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean langListenerReady = false;
     private volatile boolean detectorFailSaid = false;
     private final com.instinct.videorecorder.CountGate countGate = new com.instinct.videorecorder.CountGate();
+    private android.widget.TextView elapsedView;
+    private int elapsedShown = -1;
+    private long startFreeBytes = -1L;
+    private long lastTakeMs = -1L;
+    private long lastWallMs = -1L;
+    private long lastDropMs = 0L;
+    private boolean lastTakePlayable;
     private boolean relabelling = false;
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
@@ -1171,6 +1188,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append("Recording setting, not recording now: ");
         }
         sb.append("  ").append(pickProfile.videoFrameWidth).append("x").append(pickProfile.videoFrameHeight).append(" at ").append(pickProfile.videoFrameRate).append(" fps, ").append(pickProfile.videoBitRate / 1000).append(" kbps, quality setting ").append(qualityName(this.qualitySel)).append(", sound ").append(this.soundBox.isChecked() ? "on" : "off").append("\n");
+        sb.append("Free space: ").append(this.startFreeBytes < 0 ? "unknown" : (this.startFreeBytes / 1048576L) + " MB free before the last take started, " + (neededBytes(pickProfile) / 1048576L) + " MB wanted for five minutes plus the copy on Save").append("\n");
+        if (this.lastTakeMs >= 0) {
+            sb.append("Last take: file ").append(this.lastTakeMs / 1000L).append(".").append((this.lastTakeMs % 1000L) / 100L).append(" s, wall clock ").append(this.lastWallMs / 1000L).append(" s, ");
+            if (this.lastDropMs >= 1500) {
+                sb.append("about ").append(java.lang.Math.round((this.lastDropMs / 1000.0d) * 30.0d)).append(" frames missing, the encoder fell behind").append("\n");
+            } else {
+                sb.append("no frames missing").append("\n");
+            }
+            sb.append("Last take playable: ").append(this.lastTakePlayable ? "yes" : "no, it was kept for this report and Save was not offered").append("\n");
+        }
         int i = 0;
         for (long j : this.frameTimes) {
             if (j > 0 && uptimeMillis - j <= 3000) {
@@ -1933,6 +1960,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     private void releaseCamera() {
+        try {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } catch (java.lang.Throwable th0) {
+        }
         android.hardware.camera2.CameraCaptureSession cameraCaptureSession = this.session;
         if (cameraCaptureSession != null) {
             try {
@@ -2440,6 +2471,45 @@ public class MainActivity extends android.app.Activity implements android.view.S
         return android.media.CamcorderProfile.get(this.cameraId, 0);
     }
 
+    private static long freeBytes(java.io.File file) {
+        try {
+            android.os.StatFs statFs = new android.os.StatFs(file.getAbsolutePath());
+            return statFs.getAvailableBytes();
+        } catch (java.lang.Throwable th) {
+            return -1L;
+        }
+    }
+
+    /** Twice what five minutes at the chosen profile would write, because Save copies the file too. */
+    private static long neededBytes(android.media.CamcorderProfile camcorderProfile) {
+        long bitRate = ((long) camcorderProfile.videoBitRate + (long) camcorderProfile.audioBitRate) / 8L;
+        if (bitRate <= 0L) {
+            bitRate = 2200000L;
+        }
+        return bitRate * 300L * 2L;
+    }
+
+    /** Length in milliseconds when the file has a video track and a readable duration, else -1. */
+    private static long fileDurationMs(java.io.File file) {
+        android.media.MediaMetadataRetriever mediaMetadataRetriever = new android.media.MediaMetadataRetriever();
+        try {
+            mediaMetadataRetriever.setDataSource(file.getAbsolutePath());
+            java.lang.String duration = mediaMetadataRetriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION);
+            java.lang.String hasVideo = mediaMetadataRetriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO);
+            if (duration == null || !"yes".equals(hasVideo)) {
+                return -1L;
+            }
+            return java.lang.Long.parseLong(duration);
+        } catch (java.lang.Throwable th) {
+            return -1L;
+        } finally {
+            try {
+                mediaMetadataRetriever.release();
+            } catch (java.lang.Throwable th2) {
+            }
+        }
+    }
+
     private java.io.File newMovieFile() {
         java.io.File externalFilesDir = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
         if (externalFilesDir == null) {
@@ -2460,9 +2530,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             return;
         }
-        this.currentFile = newMovieFile();
         this.savedUri = null;
         android.media.CamcorderProfile pickProfile = pickProfile();
+        java.io.File spaceDir = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
+        if (spaceDir == null) {
+            spaceDir = getFilesDir();
+        }
+        this.startFreeBytes = freeBytes(spaceDir);
+        long needed = neededBytes(pickProfile);
+        if (this.startFreeBytes >= 0L && this.startFreeBytes < needed) {
+            this.logEvent("not enough free space to record: " + (this.startFreeBytes / 1048576L) + " MB free, " + (needed / 1048576L) + " MB wanted");
+            say(com.instinct.videorecorder.Lang.tr("There is not enough free space to record. Free some space, then try again."));
+            return;
+        }
+        this.currentFile = newMovieFile();
         this.recorder = new android.media.MediaRecorder();
         try {
             boolean isChecked = this.soundBox.isChecked();
@@ -2547,7 +2628,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /* JADX INFO: Access modifiers changed from: private */
     public void stopRecording() {
         boolean z;
-        java.io.File file;
         if (!this.recording) {
             return;
         }
@@ -2562,6 +2642,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             android.util.Log.w(TAG, "stop failed", e);
             z = false;
         }
+        long wallMs = this.recStartedAt == 0 ? 0L : android.os.SystemClock.uptimeMillis() - this.recStartedAt;
         safeReleaseRecorder();
         logEvent("recorder stopped");
         this.recording = false;
@@ -2569,8 +2650,22 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.paused = false;
         this.recorderSurface = null;
         createSession(false);
-        if (!z || (file = this.currentFile) == null || !file.exists() || this.currentFile.length() < 1000) {
-            java.io.File file2 = this.currentFile;
+        java.io.File file2 = this.currentFile;
+        long durationMs = (file2 == null || !file2.exists()) ? -1L : fileDurationMs(file2);
+        this.lastTakeMs = durationMs;
+        this.lastWallMs = wallMs;
+        this.lastDropMs = (durationMs > 0L && wallMs > durationMs + 1500L) ? wallMs - durationMs : 0L;
+        this.lastTakePlayable = durationMs > 0L;
+        if (file2 != null && file2.exists()) {
+            this.logEvent("take: file " + durationMs + " ms, wall clock " + wallMs + " ms, gap " + this.lastDropMs + " ms");
+        }
+        if (durationMs <= 0L) {
+            if (file2 != null && file2.exists() && !z && file2.length() >= 1000L) {
+                // stop() failed and the file cannot be read: keep it for the report, but do not offer Save
+                updateUi();
+                say(com.instinct.videorecorder.Lang.tr("The video file is damaged and will not play. Record again."));
+                return;
+            }
             if (file2 != null) {
                 file2.delete();
             }
@@ -2580,10 +2675,39 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return;
         }
         showResult();
-        say(com.instinct.videorecorder.Lang.tr("Recording saved in the app. Choose Save video to phone, or Share video."));
+        say(com.instinct.videorecorder.Lang.tr("Recording saved in the app. Choose Save video to phone, or Share video.") + " " + com.instinct.videorecorder.Lang.stopLine((int) (durationMs / 1000L)));
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    /** Keeps the elapsed time on screen up to date without ever speaking it. */
+    private void updateElapsedText(long now) {
+        android.widget.TextView textView = this.elapsedView;
+        if (textView == null) {
+            return;
+        }
+        if (!this.recording || this.recStartedAt == 0L) {
+            if (textView.getVisibility() != 8) {
+                textView.setVisibility(8);
+                this.elapsedShown = -1;
+            }
+            return;
+        }
+        if (this.paused) {
+            return;
+        }
+        int seconds = (int) ((now - this.recStartedAt) / 1000L);
+        if (seconds == this.elapsedShown) {
+            return;
+        }
+        this.elapsedShown = seconds;
+        java.lang.String text = com.instinct.videorecorder.Lang.elapsedText(seconds);
+        textView.setText(text);
+        textView.setContentDescription(text);
+        if (textView.getVisibility() != 0) {
+            textView.setVisibility(0);
+        }
+    }
+
     public void safeReleaseRecorder() {
         android.media.MediaRecorder mediaRecorder = this.recorder;
         if (mediaRecorder != null) {

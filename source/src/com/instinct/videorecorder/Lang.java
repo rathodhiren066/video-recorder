@@ -185,6 +185,12 @@ public final class Lang {
           "वीडियो पहले ही Movies, Video Recorder में सेव है।",
           "વિડિયો પહેલેથી Movies, Video Recorder માં સેવ છે.");
         p("The video could not be saved.", "वीडियो सेव नहीं हो सका।", "વિડિયો સેવ ન થઈ શક્યો.");
+        p("There is not enough free space to record. Free some space, then try again.",
+          "रिकॉर्डिंग के लिए जगह कम है। थोड़ी जगह खाली करें, फिर दोबारा कोशिश करें।",
+          "રેકોર્ડિંગ માટે જગ્યા ઓછી છે. થોડી જગ્યા ખાલી કરો, પછી ફરી પ્રયત્ન કરો.");
+        p("The video file is damaged and will not play. Record again.",
+          "वीडियो फ़ाइल खराब है और नहीं चलेगी। दोबारा रिकॉर्ड करें।",
+          "વિડિયો ફાઇલ બગડેલી છે અને ચાલશે નહીં. ફરી રેકોર્ડ કરો.");
         p("There is no video to save.", "सेव करने के लिए कोई वीडियो नहीं है।", "સેવ કરવા માટે કોઈ વિડિયો નથી.");
         p("The recording could not be played.", "रिकॉर्डिंग चलाई नहीं जा सकी।", "રેકોર્ડિંગ ચલાવી શકાયું નહીં.");
         p("Choose where to share the video.", "चुनें कि वीडियो कहाँ भेजना है।", "પસંદ કરો કે વિડિયો ક્યાં મોકલવો છે.");
@@ -618,5 +624,146 @@ public final class Lang {
         }
         sb.append(current == HI ? "।" : ".");
         return sb.toString();
+    }
+
+    // ------------------------------------------------------------------ how long a take is
+
+    private static final String[] WORDS_HI = {"", "\u090f\u0915", "\u0926\u094b", "\u0924\u0940\u0928", "\u091a\u093e\u0930", "\u092a\u093e\u0902\u091a", "\u091b\u0939", "\u0938\u093e\u0924", "\u0906\u0920", "\u0928\u094c", "\u0926\u0938", "\u0917\u094d\u092f\u093e\u0930\u0939", "\u092c\u093e\u0930\u0939", "\u0924\u0947\u0930\u0939", "\u091a\u094c\u0926\u0939", "\u092a\u0902\u0926\u094d\u0930\u0939", "\u0938\u094b\u0932\u0939", "\u0938\u0924\u094d\u0930\u0939", "\u0905\u0920\u093e\u0930\u0939", "\u0909\u0928\u094d\u0928\u0940\u0938", "\u092c\u0940\u0938"};
+    private static final String[] WORDS_GU = {"", "\u0a8f\u0a95", "\u0aac\u0ac7", "\u0aa4\u0acd\u0ab0\u0aa3", "\u0a9a\u0abe\u0ab0", "\u0aaa\u0abe\u0a82\u0a9a", "\u0a9b", "\u0ab8\u0abe\u0aa4", "\u0a86\u0aa0", "\u0aa8\u0ab5", "\u0aa6\u0ab8", "\u0a85\u0a97\u0abf\u0aaf\u0abe\u0ab0", "\u0aac\u0abe\u0ab0", "\u0aa4\u0ac7\u0ab0", "\u0a9a\u0acc\u0aa6", "\u0aaa\u0a82\u0aa6\u0ab0", "\u0ab8\u0acb\u0ab3", "\u0ab8\u0aa4\u0acd\u0aa4\u0ab0", "\u0a85\u0aa2\u0abe\u0ab0", "\u0a93\u0a97\u0aa3\u0ac0\u0ab8", "\u0ab5\u0ac0\u0ab8"};
+    private static final String[] WORDS_EN = {"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty"};
+    private static final String[] TENS_EN = {"", "", "twenty", "thirty", "forty", "fifty"};
+    private static final String[] TENS_HI = {"", "\u0926\u0938", "\u092c\u0940\u0938", "\u0924\u0940\u0938", "\u091a\u093e\u0932\u0940\u0938", "\u092a\u091a\u093e\u0938"};
+    private static final String[] TENS_GU = {"", "\u0aa6\u0ab8", "\u0ab5\u0ac0\u0ab8", "\u0aa4\u0acd\u0ab0\u0ac0\u0ab8", "\u0a9a\u0abe\u0ab2\u0ac0\u0ab8", "\u0aaa\u0a9a\u0abe\u0ab8"};
+
+    private static String word(int n) {
+        String[] w = current == HI ? WORDS_HI : current == GU ? WORDS_GU : WORDS_EN;
+        if (n >= 0 && n < w.length) {
+            return w[n];
+        }
+        return "";
+    }
+
+    /** A whole number of seconds, only ever a multiple of ten, in words. */
+    private static String secondsWord(int sec) {
+        int tens = sec / 10;
+        if (sec == 10) {
+            return word(10);
+        }
+        if (sec == 20) {
+            return word(20);
+        }
+        String[] t = current == HI ? TENS_HI : current == GU ? TENS_GU : TENS_EN;
+        return (tens >= 2 && tens < t.length) ? t[tens] : word(sec);
+    }
+
+    private static int roundToTen(int sec) {
+        int r = (int) (java.lang.Math.round(sec / 10.0d) * 10);
+        return r < 10 ? 10 : r;
+    }
+
+    /** The elapsed time as it appears on screen, for him to swipe to, never spoken by itself. */
+    public static String elapsedText(int seconds) {
+        int m = seconds / 60;
+        int r = seconds % 60;
+        if (current == HI) {
+            if (m <= 0) {
+                return r + " \u0938\u0947\u0915\u0902\u0921 \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u0939\u0941\u090f";
+            }
+            if (r == 0) {
+                return m + " \u092e\u093f\u0928\u091f \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u0939\u0941\u090f";
+            }
+            return m + " \u092e\u093f\u0928\u091f " + r + " \u0938\u0947\u0915\u0902\u0921 \u0930\u093f\u0915\u0949\u0930\u094d\u0921 \u0939\u0941\u090f";
+        }
+        if (current == GU) {
+            if (m <= 0) {
+                return r + " \u0ab8\u0ac7\u0a95\u0aa8\u0acd\u0aa1 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1 \u0aa5\u0aaf\u0abe";
+            }
+            if (r == 0) {
+                return m + " \u0aae\u0abf\u0aa8\u0abf\u0a9f \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1 \u0aa5\u0aaf\u0abe";
+            }
+            return m + " \u0aae\u0abf\u0aa8\u0abf\u0a9f " + r + " \u0ab8\u0ac7\u0a95\u0aa8\u0acd\u0aa1 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1 \u0aa5\u0aaf\u0abe";
+        }
+        if (m <= 0) {
+            return "Recorded " + r + " seconds";
+        }
+        if (r == 0) {
+            return "Recorded " + m + (m == 1 ? " minute" : " minutes");
+        }
+        return "Recorded " + m + (m == 1 ? " minute " : " minutes ") + r + " seconds";
+    }
+
+    /** "That take was two minutes and twenty seconds long." when he stops. */
+    public static String stopLine(int seconds) {
+        int s = seconds < 5 ? 0 : seconds;
+        if (s < 55) {
+            int r = roundToTen(s);
+            if (current == HI) {
+                return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 " + secondsWord(r) + " \u0938\u0947\u0915\u0902\u0921 \u0915\u0940 \u0939\u0948\u0964";
+            }
+            if (current == GU) {
+                return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 " + secondsWord(r) + " \u0ab8\u0ac7\u0a95\u0aa8\u0acd\u0aa1\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+            }
+            return "That take was " + secondsWord(r) + " seconds long.";
+        }
+        int m = s / 60;
+        int r = s % 60;
+        r = r < 5 ? 0 : roundToTen(r);
+        if (r >= 60) {
+            m++;
+            r = 0;
+        }
+        if (m > 20) {
+            if (current == HI) {
+                return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 \u092c\u0940\u0938 \u092e\u093f\u0928\u091f \u0938\u0947 \u091c\u093c\u094d\u092f\u093e\u0926\u093e \u0915\u0940 \u0939\u0948\u0964";
+            }
+            if (current == GU) {
+                return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 \u0ab5\u0ac0\u0ab8 \u0aae\u0abf\u0aa8\u0abf\u0a9f\u0aa5\u0ac0 \u0ab5\u0aa7\u0ac1\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+            }
+            return "That take was more than twenty minutes long.";
+        }
+        if (current == HI) {
+            if (r == 0) {
+                return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 " + word(m) + " \u092e\u093f\u0928\u091f \u0915\u0940 \u0939\u0948\u0964";
+            }
+            if (r == 30) {
+                if (m == 1) {
+                    return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 \u0921\u0947\u0922\u093c \u092e\u093f\u0928\u091f \u0915\u0940 \u0939\u0948\u0964";
+                }
+                if (m == 2) {
+                    return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 \u0922\u093e\u0908 \u092e\u093f\u0928\u091f \u0915\u0940 \u0939\u0948\u0964";
+                }
+                return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 \u0938\u093e\u0922\u093c\u0947 " + word(m) + " \u092e\u093f\u0928\u091f \u0915\u0940 \u0939\u0948\u0964";
+            }
+            return "\u092f\u0939 \u0930\u093f\u0915\u0949\u0930\u094d\u0921\u093f\u0902\u0917 " + word(m) + " \u092e\u093f\u0928\u091f " + secondsWord(r) + " \u0938\u0947\u0915\u0902\u0921 \u0915\u0940 \u0939\u0948\u0964";
+        }
+        if (current == GU) {
+            if (r == 0) {
+                return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 " + word(m) + " \u0aae\u0abf\u0aa8\u0abf\u0a9f\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+            }
+            if (r == 30) {
+                if (m == 1) {
+                    return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 \u0aa6\u0acb\u0aa2 \u0aae\u0abf\u0aa8\u0abf\u0a9f\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+                }
+                if (m == 2) {
+                    return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 \u0a85\u0aa2\u0ac0 \u0aae\u0abf\u0aa8\u0abf\u0a9f\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+                }
+                return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 \u0ab8\u0abe\u0aa1\u0abe " + word(m) + " \u0aae\u0abf\u0aa8\u0abf\u0a9f\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+            }
+            return "\u0a86 \u0ab0\u0ac7\u0a95\u0acb\u0ab0\u0acd\u0aa1\u0abf\u0a82\u0a97 " + word(m) + " \u0aae\u0abf\u0aa8\u0abf\u0a9f " + secondsWord(r) + " \u0ab8\u0ac7\u0a95\u0aa8\u0acd\u0aa1\u0aa8\u0ac1\u0a82 \u0a9b\u0ac7.";
+        }
+        if (r == 0) {
+            return "That take was " + word(m) + (m == 1 ? " minute long." : " minutes long.");
+        }
+        if (r == 30) {
+            return "That take was " + word(m) + " and a half minutes long.";
+        }
+        return "That take was " + word(m) + (m == 1 ? " minute and " : " minutes and ") + secondsWord(r) + " seconds long.";
+    }
+
+    private static String capital(String s) {
+        if (s.length() == 0) {
+            return s;
+        }
+        return s.substring(0, 1).toUpperCase(java.util.Locale.US) + s.substring(1);
     }
 }
