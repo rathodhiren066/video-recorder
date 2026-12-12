@@ -1012,6 +1012,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean lastTakePlayable;
     private int ttsInitError = 0;
     private long lastCentredAt;
+    private final com.instinct.videorecorder.CentreCueGate cueGate = new com.instinct.videorecorder.CentreCueGate();
     private android.media.AudioTrack chimeTrack;
     private android.media.AudioTrack beepTrack;
     private boolean beepOn;
@@ -1335,7 +1336,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", entered centre ").append(this.centredEntries).append(" times")
                 .append(", announced ").append(this.centredAnnounced).append(" times")
                 .append(", tone played ").append(this.centredTones).append(" times")
-                .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times").append("\n");
+                .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times")
+                .append(", centre cue running: ").append(this.cueGate.running() ? "yes" : "no")
+                .append(", a wobble shorter than ").append(com.instinct.videorecorder.CentreCueGate.OUT_HOLD_MS).append(" ms does not stop or restart the tone").append("\n");
         com.instinct.videorecorder.MpFaceMesh.Mesh meshReport = this.lastMesh;
         com.instinct.videorecorder.MpFaceMesh meshObject = this.mesh;
         java.lang.StringBuilder head = sb.append("Head: ");
@@ -1578,10 +1581,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         boolean wasCentred = com.instinct.videorecorder.Guide.centred(this.spokenKey);
         this.spokenKey = str;
         this.lastGuideText = str2;
-        if (centred && !wasCentred) {
-            this.centredEntries++;
-            this.centredAnnounced++;
-        }
+
         if (centred) {
             this.lastCentredAt = uptimeMillis;
         }
@@ -2447,11 +2447,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 boolean centred = com.instinct.videorecorder.Guide.centred(key);
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
-                    com.instinct.videorecorder.MainActivity.this.centreCue();
-                } else if (!centred && com.instinct.videorecorder.MainActivity.this.centredNow) {
-                    com.instinct.videorecorder.MainActivity.this.stopBeep();
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
+                int cue = com.instinct.videorecorder.MainActivity.this.cueGate.step(centred, android.os.SystemClock.uptimeMillis());
+                if (cue == 1) {
+                    com.instinct.videorecorder.MainActivity.this.centredEntries++;
+                    com.instinct.videorecorder.MainActivity.this.centredAnnounced++;
+                    com.instinct.videorecorder.MainActivity.this.centreCue();
+                } else if (cue == -1) {
+                    com.instinct.videorecorder.MainActivity.this.stopBeep();
+                }
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
                 if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
                     com.instinct.videorecorder.MainActivity.this.pendingSpotSay = false;
