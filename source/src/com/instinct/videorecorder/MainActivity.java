@@ -953,6 +953,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.TextView elapsedView;
     private int elapsedShown = -1;
     private long startFreeBytes = -1L;
+    private java.lang.String freeSpaceSource = "";
+    private java.lang.String startFreeSource = "";
+    private long startFreeWanted = -1L;
     private long lastTakeMs = -1L;
     private long lastWallMs = -1L;
     private long lastDropMs = 0L;
@@ -1188,7 +1191,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append("Recording setting, not recording now: ");
         }
         sb.append("  ").append(pickProfile.videoFrameWidth).append("x").append(pickProfile.videoFrameHeight).append(" at ").append(pickProfile.videoFrameRate).append(" fps, ").append(pickProfile.videoBitRate / 1000).append(" kbps, quality setting ").append(qualityName(this.qualitySel)).append(", sound ").append(this.soundBox.isChecked() ? "on" : "off").append("\n");
-        sb.append("Free space: ").append(this.startFreeBytes < 0 ? "unknown" : (this.startFreeBytes / 1048576L) + " MB free before the last take started, " + (neededBytes(pickProfile) / 1048576L) + " MB wanted for five minutes plus the copy on Save").append("\n");
+        long freeNow = freeBytesAnywhere();
+        sb.append("Free space now: ").append(sizeWords(freeNow)).append(freeNow < 0 ? " (no path would answer)" : " from " + this.freeSpaceSource).append("\n");
+        sb.append("Free space needed for a five minute take plus the copy on Save: ").append(sizeWords(neededBytes(pickProfile))).append("\n");
+        if (this.startFreeWanted < 0L) {
+            sb.append("Free space at the last recording start: no recording has been started since the app opened\n");
+        } else if (this.startFreeBytes < 0L) {
+            sb.append("Free space at the last recording start: could not be read, so recording was allowed\n");
+        } else {
+            sb.append("Free space at the last recording start: ").append(sizeWords(this.startFreeBytes)).append(" from ").append(this.startFreeSource).append(", wanted ").append(sizeWords(this.startFreeWanted)).append("\n");
+        }
         if (this.lastTakeMs >= 0) {
             sb.append("Last take: file ").append(this.lastTakeMs / 1000L).append(".").append((this.lastTakeMs % 1000L) / 100L).append(" s, wall clock ").append(this.lastWallMs / 1000L).append(" s, ");
             if (this.lastDropMs >= 1500) {
@@ -2472,12 +2484,63 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     private static long freeBytes(java.io.File file) {
-        try {
-            android.os.StatFs statFs = new android.os.StatFs(file.getAbsolutePath());
-            return statFs.getAvailableBytes();
-        } catch (java.lang.Throwable th) {
+        if (file == null) {
             return -1L;
         }
+        try {
+            android.os.StatFs statFs = new android.os.StatFs(file.getAbsolutePath());
+            long bytes = statFs.getAvailableBytes();
+            if (bytes > 0L) {
+                return bytes;
+            }
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "StatFs available bytes failed for " + file, th);
+        }
+        try {
+            android.os.StatFs statFs2 = new android.os.StatFs(file.getAbsolutePath());
+            long bytes2 = statFs2.getAvailableBlocksLong() * statFs2.getBlockSizeLong();
+            if (bytes2 > 0L) {
+                return bytes2;
+            }
+        } catch (java.lang.Throwable th2) {
+            android.util.Log.w(TAG, "StatFs blocks failed for " + file, th2);
+        }
+        try {
+            long usable = file.getUsableSpace();
+            if (usable > 0L) {
+                return usable;
+            }
+        } catch (java.lang.Throwable th3) {
+            android.util.Log.w(TAG, "usable space failed for " + file, th3);
+        }
+        return -1L;
+    }
+
+    /** The first place that will answer with a real number, and the place it came from. */
+    private long freeBytesAnywhere() {
+        this.freeSpaceSource = "";
+        java.io.File[] candidates = {getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES), getExternalFilesDir(null), getFilesDir(), android.os.Environment.getDataDirectory()};
+        for (java.io.File file : candidates) {
+            if (file == null) {
+                continue;
+            }
+            long bytes = freeBytes(file);
+            if (bytes >= 0L) {
+                this.freeSpaceSource = file.getAbsolutePath();
+                return bytes;
+            }
+        }
+        return -1L;
+    }
+
+    private static java.lang.String sizeWords(long bytes) {
+        if (bytes < 0L) {
+            return "unknown";
+        }
+        if (bytes >= 1073741824L) {
+            return (java.lang.Math.round((bytes / 1073741824.0d) * 10.0d) / 10.0d) + " GB";
+        }
+        return (bytes / 1048576L) + " MB";
     }
 
     /** Twice what five minutes at the chosen profile would write, because Save copies the file too. */
@@ -2532,14 +2595,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.savedUri = null;
         android.media.CamcorderProfile pickProfile = pickProfile();
-        java.io.File spaceDir = getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES);
-        if (spaceDir == null) {
-            spaceDir = getFilesDir();
-        }
-        this.startFreeBytes = freeBytes(spaceDir);
+        this.startFreeBytes = freeBytesAnywhere();
+        this.startFreeSource = this.freeSpaceSource;
         long needed = neededBytes(pickProfile);
+        this.startFreeWanted = needed;
+        this.logEvent("free space at start: " + sizeWords(this.startFreeBytes) + " from " + (this.startFreeSource.length() == 0 ? "nowhere" : this.startFreeSource) + ", wanted " + sizeWords(needed));
         if (this.startFreeBytes >= 0L && this.startFreeBytes < needed) {
-            this.logEvent("not enough free space to record: " + (this.startFreeBytes / 1048576L) + " MB free, " + (needed / 1048576L) + " MB wanted");
             say(com.instinct.videorecorder.Lang.tr("There is not enough free space to record. Free some space, then try again."));
             return;
         }
