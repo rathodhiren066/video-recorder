@@ -101,13 +101,25 @@ public final class Tracker {
                 double rx = mx - px;
                 double ry = my - py;
                 double jump = Math.hypot(rx, ry);
-                double alpha = jump > 0.09 ? 0.9 : jump > 0.04 ? 0.65 : 0.45;
-                double ncx = px + alpha * rx;
-                double ncy = py + alpha * ry;
-                double nw = w + 0.45 * (m.w - w);
-                double nh = h + 0.45 * (m.h - h);
-                double nvx = 0.5 * vx + 0.5 * ((ncx - cx) / dt);
-                double nvy = 0.5 * vy + 0.5 * ((ncy - cy) / dt);
+                double ncx;
+                double ncy;
+                double nvx;
+                double nvy;
+                if (jump < 0.006d) {
+                    // smaller than the detector's own wobble: hold the box still instead of chasing it
+                    ncx = cx;
+                    ncy = cy;
+                    nvx = vx * 0.5d;
+                    nvy = vy * 0.5d;
+                } else {
+                    double alpha = jump > 0.09d ? 0.9d : jump > 0.04d ? 0.6d : 0.3d;
+                    ncx = px + alpha * rx;
+                    ncy = py + alpha * ry;
+                    nvx = 0.5d * vx + 0.5d * ((ncx - cx) / dt);
+                    nvy = 0.5d * vy + 0.5d * ((ncy - cy) / dt);
+                }
+                double nw = Math.abs(m.w - w) < 0.012d ? w : w + 0.35d * (m.w - w);
+                double nh = Math.abs(m.h - h) < 0.012d ? h : h + 0.35d * (m.h - h);
                 double vmax = 2.0;
                 if (nvx > vmax) {
                     nvx = vmax;
@@ -130,7 +142,7 @@ public final class Tracker {
                 lastSeenAt = now;
             } else {
                 if (now - lastSeenAt > COAST_LIMIT_MS) {
-                    Det pick = pick(dets);
+                    Det pick = nearest(dets, cx, cy, Math.max(w, h));
                     if (pick == null) {
                         have = false;
                         st.missingMs = now - lastSeenAt;
@@ -179,6 +191,23 @@ public final class Tracker {
             }
         }
         return best;
+    }
+
+    /** The face closest to where the tracked face was last seen, so it re-locks on the same person. */
+    private static Det nearest(List<Det> dets, double px, double py, double size) {
+        if (dets == null || dets.isEmpty()) {
+            return null;
+        }
+        Det best = null;
+        double bestDist = 0.45d * Math.max(size, 0.1d);
+        for (Det d : dets) {
+            double dist = Math.hypot((d.x + d.w / 2.0d) - px, (d.y + d.h / 2.0d) - py);
+            if (dist < bestDist) {
+                bestDist = dist;
+                best = d;
+            }
+        }
+        return best != null ? best : pick(dets);
     }
 
     private static Det match(List<Det> dets, double px, double py, double pw, double ph) {
