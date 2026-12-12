@@ -144,6 +144,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     volatile long lastMeshBlockMs = -1L;
     volatile long lastSegBlockMs = -1L;
     volatile long lastRestMs = -1L;
+    volatile long worstDetBlockMs = -1L;
+    volatile long worstMeshBlockMs = -1L;
+    volatile long worstRestMs = -1L;
+    int haarRuns = 0;
+    int framesCounted = 0;
+    int framesOver100 = 0;
+    int framesOver200 = 0;
+    int framesOver400 = 0;
     private double lastOffsetX;
     private double lastOffsetY;
     private double lastOffsetPxX;
@@ -1370,9 +1378,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", brightness and detector ").append(this.lastDetBlockMs < 0 ? "unknown" : this.lastDetBlockMs + " ms")
                 .append(", landmarker ").append(this.lastMeshBlockMs < 0 ? "unknown" : this.lastMeshBlockMs + " ms on the frames it runs")
                 .append(", light check handed to its own thread in ").append(this.lastSegBlockMs < 0 ? "unknown" : this.lastSegBlockMs + " ms")
+                .append(", worst so far: brightness and detector ").append(this.worstDetBlockMs).append(" ms, landmarker ").append(this.worstMeshBlockMs).append(" ms, guidance and tracking ").append(this.worstRestMs).append(" ms")
+                .append(", frames counted ").append(this.framesCounted).append(" of which over 100 ms ").append(this.framesOver100).append(", over 200 ms ").append(this.framesOver200).append(", over 400 ms ").append(this.framesOver400)
+                .append(", fallback detector used ").append(this.haarRuns).append(" times")
+                .append(", advanced detector left out of ").append(this.detSkips).append(" frames")
                 .append(", light check last call ").append(this.segMs).append(" ms")
                 .append(", light checks skipped because one was still running ").append(this.segSkippedBusy)
                 .append(", camera ").append(this.previewWidth).append(" by ").append(this.previewHeight).append("\n");
+        sb.append("Garbage collection since the app started: ").append(gcStat("art.gc.gc-count")).append(" collections taking ").append(gcStat("art.gc.gc-time")).append(" ms in total, of which blocking ").append(gcStat("art.gc.blocking-gc-count")).append(" taking ").append(gcStat("art.gc.blocking-gc-time")).append(" ms, bytes allocated ").append(gcStat("art.gc.bytes-allocated")).append("\n");
         sb.append("Camera: ").append(java.lang.Math.round((i / 3.0d) * 10.0d) / 10.0d).append(" frames a second now, ").append(this.framesTotal).append(" since the camera opened, last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
         sb.append("Dark warning: ").append(this.darkState ? "on" : "off").append(", rotation locked: ").append(this.rotLocked ? "yes" : "no").append("\n");
@@ -1583,6 +1596,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.finishIdx++;
         }
         this.detectBusy = false;
+    }
+
+    private static java.lang.String gcStat(java.lang.String key) {
+        try {
+            java.lang.String value = android.os.Debug.getRuntimeStat(key);
+            return value == null ? "unknown" : value;
+        } catch (java.lang.Throwable th) {
+            return "unknown";
+        }
     }
 
     private static java.lang.String rateWords(int inThreeSeconds) {
@@ -2466,13 +2488,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
             }
         }
-        if (dets == null) {
+        if (dets == null && !skippedDetect) {
             com.instinct.videorecorder.HaarFace haarFace = this.haar;
             if (haarFace == null) {
                 this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
                 return;
             }
             this.detectorUsed = "fallback";
+            this.haarRuns++;
             int[] dims = new int[2];
             int[] gray = com.instinct.videorecorder.FrameGray.nv21ToGray(bArr, i, i2, i3, java.lang.Math.max(i, i2), dims);
             bw = dims[0];
@@ -2494,6 +2517,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastAnalyseMs = android.os.SystemClock.uptimeMillis() - t0;
         this.lastDetBlockMs = this.lastAnalyseMs;
+        if (this.lastDetBlockMs > this.worstDetBlockMs) {
+            this.worstDetBlockMs = this.lastDetBlockMs;
+        }
         this.lastRotUsed = i3;
         this.segFrame++;
         int frameNo = this.segFrame;
@@ -2518,6 +2544,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 android.util.Log.w(TAG, "face landmarker failed", th);
             }
             this.lastMeshBlockMs = android.os.SystemClock.uptimeMillis() - meshStartedAt;
+            if (this.lastMeshBlockMs > this.worstMeshBlockMs) {
+                this.worstMeshBlockMs = this.lastMeshBlockMs;
+            }
         }
         long segStartedAt = android.os.SystemClock.uptimeMillis();
         com.instinct.videorecorder.MpSeg segModel = this.seg;
@@ -2545,9 +2574,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastSegBlockMs = android.os.SystemClock.uptimeMillis() - segStartedAt;
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
         this.lastRestMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+        if (this.lastRestMs > this.worstRestMs) {
+            this.worstRestMs = this.lastRestMs;
+        }
         if (skippedDetect) {
+            long skippedFor = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+            noteFrameDuration(skippedFor);
             synchronized (this.analyseRecent) {
-                this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+                this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = skippedFor;
                 this.analyseRecentIdx++;
             }
             return;
@@ -2758,9 +2792,25 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
             }
         });
+        long wholeFrameMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+        noteFrameDuration(wholeFrameMs);
         synchronized (this.analyseRecent) {
-            this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+            this.analyseRecent[this.analyseRecentIdx % this.analyseRecent.length] = wholeFrameMs;
             this.analyseRecentIdx++;
+        }
+    }
+
+    /** Counts how the frames are spread, so a few long stalls cannot hide inside an average. */
+    void noteFrameDuration(long ms) {
+        this.framesCounted++;
+        if (ms > 100L) {
+            this.framesOver100++;
+        }
+        if (ms > 200L) {
+            this.framesOver200++;
+        }
+        if (ms > 400L) {
+            this.framesOver400++;
         }
     }
 
