@@ -109,6 +109,48 @@ public final class Guide {
         return new String[]{key, text.toString()};
     }
 
+    /** The state key in words, so the report can be read instead of parsed. */
+    public static String stateName(String key) {
+        if (key == null || key.length() == 0) {
+            return "unknown";
+        }
+        if (key.equals("none")) {
+            return "no face in view";
+        }
+        if (key.equals("dark")) {
+            return "too dark to see";
+        }
+        if (key.equals("starting")) {
+            return "starting up";
+        }
+        StringBuilder sb = new StringBuilder();
+        String[] parts = key.split("\\|");
+        for (String part : parts) {
+            if (part.equals("dark")) {
+                sb.append("light low, ");
+                continue;
+            }
+            int eq = part.indexOf('=');
+            if (eq < 0) {
+                continue;
+            }
+            String k = part.substring(0, eq);
+            String v = part.substring(eq + 1);
+            String label = k.equals("h") ? "across" : k.equals("v") ? "down" : k.equals("s") ? "size" : k.equals("e") ? "edge" : k;
+            String word;
+            if (v.length() > 0) {
+                word = v;
+            } else {
+                word = k.equals("e") ? "none" : "centred";
+            }
+            sb.append(label).append(' ').append(word).append(", ");
+        }
+        if (sb.length() > 2) {
+            sb.setLength(sb.length() - 2);
+        }
+        return sb.toString();
+    }
+
     /** True when the advice is "you are centred" - used only for the chime and the report. */
     public static boolean centred(String key) {
         return key != null && key.startsWith("h=|v=|s=|e=");

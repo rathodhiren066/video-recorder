@@ -128,8 +128,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private java.lang.String detectorUsed = "none";
     private final java.util.ArrayList<java.lang.Long> guideChangeTimes = new java.util.ArrayList<java.lang.Long>();
     private double lastMovePx;
-    private double sumMovePx;
-    private int moveCount;
+    private final double[] moveWin = new double[120];
+    private final long[] moveAt = new long[120];
+    private int movePos;
+    private int centredDips;
     private final java.util.ArrayList<java.lang.String> eventLog = new java.util.ArrayList<>();
     private int qualitySel = 0;
     private int repeatIndex = 0;
@@ -477,6 +479,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
             }
         }).start();
+    }
+
+    private synchronized void noteMove(long j, double d) {
+        this.moveWin[this.movePos] = d;
+        this.moveAt[this.movePos] = j;
+        this.movePos = (this.movePos + 1) % this.moveWin.length;
+    }
+
+    private synchronized double averageMove(long j) {
+        double d = 0.0d;
+        int i = 0;
+        for (int k = 0; k < this.moveWin.length; k++) {
+            if (this.moveAt[k] != 0 && j - this.moveAt[k] <= 10000) {
+                d += this.moveWin[k];
+                i++;
+            }
+        }
+        return i > 0 ? d / ((double) i) : 0.0d;
     }
 
     private static long ageMs(long j, long j2) {
@@ -833,18 +853,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
             str = snap.searchMode == 2 ? "medium" : snap.searchMode == 3 ? "waiting for the next full sweep" : "full";
         }
         append.append(str).append(", last face width ").append(this.lastFacePxW).append(" px").append(", last face ").append(this.lastFaceAt != 0 ? ageMs(uptimeMillis, this.lastFaceAt) + " ms ago" : "never").append("\n");
-        sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(this.moveCount > 0 ? java.lang.Math.round(this.sumMovePx / ((double) this.moveCount)) : 0L).append(" px on average, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
+        sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
                 .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxY)).append(" px) from the target line")
-                .append(", state ").append(this.lastVerdictKey)
-                .append(", spoken state ").append(this.spokenKey)
+                .append(", state ").append(this.lastVerdictKey).append(" (").append(com.instinct.videorecorder.Guide.stateName(this.lastVerdictKey)).append(")")
+                .append(", spoken state ").append(this.spokenKey).append(" (").append(com.instinct.videorecorder.Guide.stateName(this.spokenKey)).append(")")
                 .append(", entered centre ").append(this.centredEntries).append(" times")
                 .append(", announced ").append(this.centredAnnounced).append(" times")
-                .append(", tone played ").append(this.centredTones).append(" times").append("\n");
+                .append(", tone played ").append(this.centredTones).append(" times")
+                .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times").append("\n");
         sb.append("Detector: ").append(detectorLine()).append(", cascade load ").append(this.cascadeParseMs < 0 ? "unknown" : this.cascadeParseMs + " ms").append(", last analyse ").append(this.lastAnalyseMs >= 0 ? this.lastAnalyseMs + " ms" : "unknown").append("\n");
         if (snap != null) {
             sb.append("Last frame: brightness ").append(snap.luma).append(", faces ").append(snap.boxes);
@@ -950,10 +971,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return;
         }
         this.lastGuideAt = uptimeMillis;
+        boolean centred = com.instinct.videorecorder.Guide.centred(str);
+        boolean wasCentred = com.instinct.videorecorder.Guide.centred(this.spokenKey);
         this.spokenKey = str;
         this.lastGuideText = str2;
-        if (com.instinct.videorecorder.Guide.centred(str)) {
+        if (centred && !wasCentred) {
+            this.centredEntries++;
             this.centredAnnounced++;
+            this.playCentredTone();
         }
         speak(str2, true);
     }
@@ -1516,10 +1541,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis);
         this.lastMovePx = state.movedPx;
-        if (state.movedPx > 0.0d) {
-            this.sumMovePx += state.movedPx;
-            this.moveCount++;
-        }
+        noteMove(uptimeMillis, state.movedPx);
         boolean has = state.locked && state.w > 0.0d && state.missingMs < 400;
         double bx = has ? state.x : 0.0d;
         double by = has ? state.y : 0.0d;
@@ -1584,8 +1606,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
                 boolean centred = com.instinct.videorecorder.Guide.centred(key);
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
-                    com.instinct.videorecorder.MainActivity.this.centredEntries++;
-                    com.instinct.videorecorder.MainActivity.this.playCentredTone();
+                    com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
