@@ -107,12 +107,25 @@ collections. `spareFrame` now takes turns between two buffers, safe because the 
 a second analysis while one is running. The bytes the analysis sees are identical. This does not
 touch guidance, the recorder, or any threshold.
 
+### 6.3-mlkit (versionCode 55): the analysis cadence
+
+He asked for the loop to keep running at the detector's own speed and accepted the heat and
+battery cost. While a face is tracked, `handleFrame` now allows an analysis to start every 60 ms
+instead of 120 ms, about fifteen a second against eight; with no track it falls back to the old
+120 ms gap so an idle camera does not burn power. Each analysis averages 63 ms, so the loop now
+runs at the detector's own speed rather than at our limiter. The report prints the gap in use.
+Detection, guidance, the tone rule and the recorder are unchanged.
+
+If the heat ever becomes the problem, the one-line lever is to add `|| this.recording` to that
+condition so the fast cadence applies only while not recording. That was offered to the user and
+deliberately not taken: he wants it running continuously, and it is his call, not a builder's.
+
 ## Open work at handover (13 Dec, ~12:20 IST)
 
 1. **Landmarker and pose cadence.** Running the landmarker on one analysed frame in four instead
    of one in three would cut its share of the load, but it changes how often the head-turn, chin
    and tilt advice can change. That is the user's decision, not a builder's: ask before changing
-   it. The double buffer in 6.2 needs no such permission and is already in.
+   it. The double buffer in 6.2 and the faster loop in 6.3 needed no such permission and are in.
 2. **`MpFaceMlKit.lastGray` is a fresh `int[]` every frame, and that is deliberate.** The light
    check reads that plane on its own thread while the next frames are analysed, so reusing it
    would hand the light check a plane that is being overwritten. If it is ever made reusable, the
