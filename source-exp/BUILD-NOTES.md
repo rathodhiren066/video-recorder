@@ -318,3 +318,14 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   route, and he hears one line the first time, explaining why and that wired earphones give the side.
 - Photo result text: no plus sign next to a direction word ("2.6% left of centre", not "+2.6%").
 - The photo result block is photo mode only; in video mode it is not on screen at all.
+
+## 8.7-mlkit (versionCode 71) - the pan is gone, the tone tells the state by pitch
+
+- Removed entirely: the stereo track, the pan calculation, the equal-power gains, the stereo
+  failure guard, the SCO explanation and the pan line in the report. It was never deliverable over
+  his Bluetooth hands-free link and he does not want it.
+- The tones now carry the state on their own, mono everywhere, on speaker and on any earphones:
+  centred is the steady 660 Hz tone, unchanged; off centre is a 220 Hz blip, an octave and a fifth
+  below it, with the note's own second harmonic keeping it audible on a small speaker, and 110 ms
+  long instead of 80 so the pitch, not the click, is what he hears. Same 900 ms spacing.
+- Everything else is 8.6.

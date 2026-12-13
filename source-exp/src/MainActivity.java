@@ -178,16 +178,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.media.AudioTrack offTrack;
     // The earphone-only stereo blip. The mono tracks above are untouched: without earphones the
     // app plays exactly what it played before this build.
-    private android.media.AudioTrack offTrackStereo;
-    private volatile boolean stereoBroken;
     private int earphoneTypeCode = -1;
     private java.lang.String jpegSizeList = "";
-    private boolean monoSaid;
-    private boolean monoRoute() {
-        return this.earphoneTypeCode == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO;
-    }
-    private int stereoFailures;
-    private float lastPan;
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
@@ -343,7 +335,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         public void run() {
             try {
                 com.instinct.videorecorder.MainActivity.this.checkTilt(android.os.SystemClock.uptimeMillis());
-                com.instinct.videorecorder.MainActivity.this.checkMonoRoute();
                 com.instinct.videorecorder.MainActivity.this.maybeSummarise();
             } catch (java.lang.Throwable th) {
             }
@@ -1024,72 +1015,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     };
 
-    /**
-     * How far to the side the move tone belongs, -1 hard left to +1 hard right.
-     *
-     * The sign matches the words exactly: it is derived from the same dx the guidance uses, so the
-     * ear that gets the tone is the ear he should move towards. At the centre it is 0, equal in
-     * both ears.
-     */
-    private float currentPan() {
-        double dx = this.curDx;
-        double span = com.instinct.videorecorder.Guide.STRONG_X;
-        if (span <= 0.0d) {
-            span = 0.14d;
-        }
-        double pan = -dx / span;
-        if (pan > 1.0d) {
-            pan = 1.0d;
-        } else if (pan < -1.0d) {
-            pan = -1.0d;
-        }
-        return (float) pan;
-    }
-
     private void playOffBlip() {
-        // Earphones only. Any failure here falls straight through to the mono blip below, so a
-        // panning fault can never take the tone away.
-        if (!this.stereoBroken && headphonesOn()) {
-            try {
-                if (this.offTrackStereo == null) {
-                    int sampleRate = 44100;
-                    short[] mono = com.instinct.videorecorder.Chime.offCentre(sampleRate);
-                    short[] stereo = new short[mono.length * 2];
-                    for (int i = 0; i < mono.length; i++) {
-                        stereo[i * 2] = mono[i];
-                        stereo[(i * 2) + 1] = mono[i];
-                    }
-                    this.offTrackStereo = new android.media.AudioTrack.Builder()
-                            .setAudioAttributes(new android.media.AudioAttributes.Builder()
-                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
-                            .setAudioFormat(new android.media.AudioFormat.Builder()
-                                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
-                                    .setSampleRate(sampleRate)
-                                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build())
-                            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
-                            .setBufferSizeInBytes(stereo.length * 2)
-                            .build();
-                    this.offTrackStereo.write(stereo, 0, stereo.length);
-                }
-                float pan = currentPan();
-                this.lastPan = pan;
-                double angle = (pan + 1.0d) * java.lang.Math.PI / 4.0d;
-                float gainLeft = (float) java.lang.Math.cos(angle);
-                float gainRight = (float) java.lang.Math.sin(angle);
-                this.offTrackStereo.stop();
-                this.offTrackStereo.reloadStaticData();
-                this.offTrackStereo.setStereoVolume(gainLeft, gainRight);
-                this.offTrackStereo.play();
-                this.offCueBlips++;
-                return;
-            } catch (java.lang.Throwable thStereo) {
-                this.stereoBroken = true;
-                this.stereoFailures++;
-                android.util.Log.w(TAG, "stereo pan failed, falling back to the mono tone", thStereo);
-                logEvent("stereo pan failed, using the mono tone: " + thStereo);
-            }
-        }
         try {
             if (this.offTrack == null) {
                 int sampleRate = 44100;
@@ -1120,7 +1046,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /** Frees the three tone tracks. Called once, on destroy, so nothing is left holding the mixer. */
     private void releaseToneTracks() {
-        android.media.AudioTrack[] tracks = new android.media.AudioTrack[]{this.beepTrack, this.chimeTrack, this.offTrack, this.offTrackStereo};
+        android.media.AudioTrack[] tracks = new android.media.AudioTrack[]{this.beepTrack, this.chimeTrack, this.offTrack};
         for (android.media.AudioTrack track : tracks) {
             if (track == null) {
                 continue;
@@ -1137,7 +1063,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.beepTrack = null;
         this.chimeTrack = null;
         this.offTrack = null;
-        this.offTrackStereo = null;
         this.beepOn = false;
         this.offCueOn = false;
     }
@@ -1883,8 +1808,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         // Answers first: a report that gets cut in transit must cost us detail, not answers.
         sb.append("ANSWERS FIRST\n");
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
-        boolean phones = headphonesOn();
-        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo ").append(this.stereoBroken ? "off after a failure" : (!phones ? "idle, no earphones" : (monoRoute() ? "NOT POSSIBLE, this route is a mono SCO link so the pan cannot arrive as two ears" : "on"))).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(", failures ").append(this.stereoFailures).append("\n");
+        sb.append("Move tone: centred ").append(660).append(" Hz steady, off-centre ").append(220).append(" Hz blip, both mono so any route or speaker carries them, no panning anywhere\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
@@ -3864,19 +3788,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (roll < 7.0f) {
             this.tiltState = 0;
         }
-    }
-
-    /** Says once, in his language, why the tone has no side on a Bluetooth call link. */
-    private void checkMonoRoute() {
-        if (this.monoSaid || this.appPaused || this.finished) {
-            return;
-        }
-        if (!headphonesOn() || !monoRoute()) {
-            return;
-        }
-        this.monoSaid = true;
-        say(com.instinct.videorecorder.Lang.tr("Your earphones are on the Bluetooth call link, which carries one channel, so the tone cannot come from one side. Wired earphones will give you the side."));
-        logEvent("mono route explained to him: " + this.earphoneType);
     }
 
     private void applyLoud() {
