@@ -450,6 +450,26 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             this.tts = new android.speech.tts.TextToSpeech(this, onInitListener);
         }
+        try {
+            android.media.AudioManager audioManager = (android.media.AudioManager) getSystemService("audio");
+            if (audioManager != null) {
+                this.audioDeviceCallback = new android.media.AudioDeviceCallback() {
+                    @Override // android.media.AudioDeviceCallback
+                    public void onAudioDevicesAdded(android.media.AudioDeviceInfo[] added) {
+                        com.instinct.videorecorder.MainActivity.this.onOutputDeviceChanged();
+                    }
+
+                    @Override // android.media.AudioDeviceCallback
+                    public void onAudioDevicesRemoved(android.media.AudioDeviceInfo[] removed) {
+                        com.instinct.videorecorder.MainActivity.this.onOutputDeviceChanged();
+                    }
+                };
+                audioManager.registerAudioDeviceCallback(this.audioDeviceCallback, null);
+                this.logEvent("watching for earphones being plugged in or pulled out");
+            }
+        } catch (java.lang.Throwable thAudio) {
+            this.logEvent("could not watch for earphones: " + thAudio);
+        }
         android.content.SharedPreferences sharedPreferences = getSharedPreferences("vr", 0);
         this.prefs = sharedPreferences;
         this.vibrateOn = sharedPreferences.getBoolean("vibrate", true);
@@ -658,9 +678,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private void centreCue() {
         this.centredTones++;
         this.buzzCentred();
-        if (!this.recording) {
-            startBeep();
-        } else if (this.headphonesOn()) {
+        if (!this.recording || this.headphonesOn()) {
             startBeep();
         } else {
             playShortChime();
@@ -672,6 +690,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * microphone that is recording him. Bluetooth is left out on purpose: a Bluetooth speaker
      * would put the tone straight back into the room.
      */
+    /**
+     * True when sound is going to earphones rather than into the room.
+     *
+     * He asked for earphones of any kind to count: wired headphones, a wired headset, USB, and
+     * Bluetooth. A Bluetooth speaker is deliberately not counted, because a speaker plays the
+     * tone back into the room and the microphone would record it, which is the whole reason this
+     * test exists. The list is read from the live audio outputs on every call rather than cached,
+     * so plugging in or pulling out takes effect immediately.
+     */
     private boolean headphonesOn() {
         try {
             android.media.AudioManager audioManager = (android.media.AudioManager) getSystemService("audio");
@@ -680,14 +707,65 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             for (android.media.AudioDeviceInfo device : audioManager.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
                 int type = device.getType();
-                if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+                if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                        || type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET
+                        || type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                        || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
                     this.headphonesSeen = true;
+                    this.earphoneType = earphoneName(type);
                     return true;
                 }
             }
+            this.earphoneType = "none";
         } catch (java.lang.Throwable th) {
         }
         return false;
+    }
+
+    private static java.lang.String earphoneName(int type) {
+        if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES) {
+            return "wired headphones";
+        }
+        if (type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET) {
+            return "wired headset";
+        }
+        if (type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) {
+            return "USB headset";
+        }
+        if (type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) {
+            return "Bluetooth A2DP";
+        }
+        if (type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
+            return "Bluetooth SCO";
+        }
+        if (type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
+            return "Bluetooth LE headset";
+        }
+        return "unknown";
+    }
+
+    /**
+     * Reacts the moment an output device appears or disappears.
+     *
+     * Only a take is affected: the preview keeps exactly the behaviour it has now. Plugging
+     * earphones in during a take starts the steady tone straight away if he is already centred,
+     * and pulling them out silences both tones on the spot, before the next frame is analysed,
+     * so nothing can leak into the recording.
+     */
+    private void onOutputDeviceChanged() {
+        if (!this.recording) {
+            return;
+        }
+        if (this.headphonesOn()) {
+            if (this.centredNow) {
+                startBeep();
+            }
+        } else {
+            stopBeep();
+            stopOffCue();
+        }
     }
 
     /** The short two note chime, played through one track that is reused every time. */
@@ -733,7 +811,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /** The long framing tone: one hundred milliseconds of a steady note, looped without a seam. */
     private void startBeep() {
-        if (this.beepBroken || this.beepOn || this.recording) {
+        if (this.beepBroken || this.beepOn) {
+            return;
+        }
+        if (this.recording && !this.headphonesOn()) {
             return;
         }
         try {
@@ -1209,6 +1290,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long lastCentredAt;
     private int cropPassRuns;
     private boolean headphonesSeen;
+    private volatile java.lang.String earphoneType = "none";
+    private android.media.AudioDeviceCallback audioDeviceCallback;
     private int quietSkips;
     private long lastSpotSayAt;
     private int cropPassHits;
@@ -1663,7 +1746,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
-        sb.append("Headphones: ").append(this.headphonesSeen ? "seen, so the long tone may run during a take" : "none seen, so a take gets the short chime only").append("\n");
+        sb.append("Earphones: ").append(headphonesOn() ? this.earphoneType + ", so during a take both tones play into them and the microphone stays clean" : "none connected, so during a take neither tone plays and the short centred chime is used instead").append(this.headphonesSeen ? ", earphones have been seen this session" : "").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
         sb.append("Pose: ")
