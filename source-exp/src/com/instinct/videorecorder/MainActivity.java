@@ -811,7 +811,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /** The long framing tone: one hundred milliseconds of a steady note, looped without a seam. */
     private void startBeep() {
-        if (this.beepBroken || this.beepOn) {
+        if (this.beepBroken || this.beepOn || this.appPaused || this.finished) {
             return;
         }
         if (this.recording && !this.headphonesOn()) {
@@ -859,7 +859,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * are plugged in.
      */
     private void startOffCue() {
-        if (this.offBroken || this.offCueOn) {
+        if (this.offBroken || this.offCueOn || this.appPaused || this.finished) {
             return;
         }
         if (this.recording && !this.headphonesOn()) {
@@ -883,6 +883,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         @Override // java.lang.Runnable
         public void run() {
             if (!com.instinct.videorecorder.MainActivity.this.offCueOn) {
+                return;
+            }
+            if (com.instinct.videorecorder.MainActivity.this.appPaused || com.instinct.videorecorder.MainActivity.this.finished) {
+                com.instinct.videorecorder.MainActivity.this.stopOffCue();
                 return;
             }
             if (com.instinct.videorecorder.MainActivity.this.recording && !com.instinct.videorecorder.MainActivity.this.headphonesOn()) {
@@ -921,6 +925,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.offCueOn = false;
             android.util.Log.w(TAG, "off-centre cue failed", th);
         }
+    }
+
+    /** Frees the three tone tracks. Called once, on destroy, so nothing is left holding the mixer. */
+    private void releaseToneTracks() {
+        android.media.AudioTrack[] tracks = new android.media.AudioTrack[]{this.beepTrack, this.chimeTrack, this.offTrack};
+        for (android.media.AudioTrack track : tracks) {
+            if (track == null) {
+                continue;
+            }
+            try {
+                track.stop();
+            } catch (java.lang.Throwable thStop) {
+            }
+            try {
+                track.release();
+            } catch (java.lang.Throwable thRelease) {
+            }
+        }
+        this.beepTrack = null;
+        this.chimeTrack = null;
+        this.offTrack = null;
+        this.beepOn = false;
+        this.offCueOn = false;
     }
 
     private void stopBeep() {
@@ -1291,6 +1318,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int cropPassRuns;
     private boolean headphonesSeen;
     private volatile java.lang.String earphoneType = "none";
+    /**
+     * True between onPause and onResume, and true for good once onDestroy has run.
+     *
+     * Every sound this app makes is gated on these two. A frame that was already inside the
+     * analysis pipeline when the app was closed could still reach the UI thread afterwards and
+     * start a tone, and nothing in the teardown cancelled the repeating blip, so the beat
+     * outlived the app. Close all now ends it because nothing may start or reschedule a tone
+     * once either flag is set.
+     */
+    private volatile boolean appPaused;
+    private volatile boolean finished;
     private android.media.AudioDeviceCallback audioDeviceCallback;
     private int quietSkips;
     private long lastSpotSayAt;
@@ -3736,6 +3774,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     @Override // android.app.Activity
     protected void onPause() {
         super.onPause();
+        this.appPaused = true;
+        stopOffCue();
         stopBeep();
         try {
             if (this.prefs != null && this.prefs.getBoolean("vibrate", true) != this.vibrateOn) {
@@ -3753,6 +3793,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
+        this.appPaused = false;
         if (this.surfaceReady && !this.cameraOpen) {
             openCamera();
         }
@@ -3761,6 +3802,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
     @Override // android.app.Activity
     protected void onDestroy() {
         super.onDestroy();
+        this.finished = true;
+        stopOffCue();
+        stopBeep();
+        this.ui.removeCallbacksAndMessages(null);
+        releaseToneTracks();
+        try {
+            android.media.AudioManager audioManager = (android.media.AudioManager) getSystemService("audio");
+            if (audioManager != null && this.audioDeviceCallback != null) {
+                audioManager.unregisterAudioDeviceCallback(this.audioDeviceCallback);
+                this.audioDeviceCallback = null;
+            }
+        } catch (java.lang.Throwable thAudio) {
+        }
         this.ui.removeCallbacks(this.repeatTick);
         android.os.HandlerThread handlerThread = this.bgThread;
         if (handlerThread != null) {
