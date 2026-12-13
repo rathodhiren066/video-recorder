@@ -454,3 +454,23 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   photo: the still is marked broken for the session, the guidance session is rebuilt, and the same
   press takes an ordinary photo, with the stage counted for the report.
 - Nothing about the name, the tones, the guidance lines or the photo result wording changed.
+
+## 8.14 (versionCode 79) - the flashlight switch, and the back camera treated as the main camera
+
+- New control in Settings: "Flashlight for photos", a checkbox after Loud mode. It is a real,
+  TalkBack-reachable control: the label is set once through trLabel, and the switch puts its own state
+  into the content description, refreshed when it takes focus, so swiping to it reads "auto. It fires
+  only when the light is low" or "off" without a press. Pressing it speaks "Flashlight on auto..." or
+  "Flashlight off." and the choice is remembered.
+- Default is auto. Reason: a black photo in a dark room is the case this exists for, and the flash only
+  fires when the light the guidance already measures is under 80, so it is not a surprise in a lit room.
+- The flash is set on the still request only, as FLASH_MODE_SINGLE, for both the large still and the
+  ordinary one. The recording request is untouched, and shouldFlash() returns false while recording, so
+  the light cannot fire mid-video and cannot break a recording. If the camera reports no flash, the
+  switch says so and the flash is never requested.
+- The report's ANSWERS FIRST block gains a "Flashlight:" line with the mode, how many times it has
+  fired, and which camera is in use, so the back camera and the flash can be checked from his report.
+- The back camera is not a secondary path: it goes through the same choosePhotoSize, the same
+  chooseHighResSize, the same guidance, the same no-face coaching and the same controls. His 8.12
+  report already showed it writing 4080x3060 through the large still.
+- Per-stage photo failure counters and the single silent retry from 8.13 are in this build too.

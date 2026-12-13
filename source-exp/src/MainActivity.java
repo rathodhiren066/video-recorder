@@ -193,6 +193,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int shotLiveLuma = -1;
     private java.lang.String mapUsed = "plain";
     private int shotTries;
+    // The photo flashlight: off, or auto when the light is low. He asked for a real control for it.
+    private volatile boolean flashAuto = true;
+    private volatile boolean flashAvailable;
+    private android.widget.CheckBox flashBox;
+    private volatile int flashFires;
     // Every way a shot can be lost, counted by stage, so his report names the stage instead of
     // only a number. A stage that was retried and then worked is not a lost photo.
     private volatile int failCapture, failLargeSave, failOrdSave, failWrite, failLargeSession, failLargeTimeout, failNotReady;
@@ -1340,6 +1345,37 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         });
         this.settingsPanel.addView(this.loudBox);
+        // His own request: a real switch for the photo flashlight, reachable and labelled, that
+        // reads its state out on focus and on change. Auto by default, because a black photo in a
+        // dark room is the case this is for.
+        android.widget.CheckBox flashCheck = new android.widget.CheckBox(this);
+        this.flashBox = flashCheck;
+        trLabel(flashCheck, "Flashlight for photos");
+        this.flashAuto = this.prefs.getBoolean("flash_auto", true);
+        flashCheck.setChecked(this.flashAuto);
+        flashCheck.setTextColor(-1);
+        flashCheck.setTextSize(18.0f);
+        flashCheck.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {
+            @Override // android.view.View.OnFocusChangeListener
+            public void onFocusChange(android.view.View view, boolean hasFocus) {
+                if (hasFocus) {
+                    com.instinct.videorecorder.MainActivity.this.updateFlashLabel();
+                }
+            }
+        });
+        flashCheck.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.flashAuto = com.instinct.videorecorder.MainActivity.this.flashBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("flash_auto", com.instinct.videorecorder.MainActivity.this.flashAuto).commit();
+                com.instinct.videorecorder.MainActivity.this.updateFlashLabel();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.flashAuto
+                        ? "Flashlight on auto. It fires only when the light is low."
+                        : "Flashlight off."));
+            }
+        });
+        this.updateFlashLabel();
+        this.settingsPanel.addView(flashCheck);
         // The old "Swap left and right" checkbox is gone: it was impossible to explain to a blind
         // user, and getting it wrong flips every left and right instruction. The app now always
         // mirrors the front camera, which is the setting that was correct on his phone.
@@ -1849,6 +1885,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Last photo written: ").append(this.lastPhotoDims).append(", via ").append(this.lastShotHighRes ? "the large still" : "the ordinary capture").append("\n");
         sb.append("Large still size: ").append(this.highResSize == null ? "none offered by the camera" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append(", path ").append(this.highResBroken ? "given up for this session after a failure" : "in use").append("\n");
         sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
+        sb.append("Flashlight: ").append(!this.flashAvailable ? "this camera has no flash" : (this.flashAuto ? "auto, fires when the light is under 80" : "off"))
+                .append(", fires so far ").append(this.flashFires).append(", camera in use ").append(this.facing == 1 ? "front" : "back").append("\n");
         sb.append("Photo failures: ").append(this.photosFailed).append(" lost of ").append(this.photosTaken + this.photosFailed)
                 .append(" attempts, by stage - capture request ").append(this.failCapture)
                 .append(", large still save ").append(this.failLargeSave)
@@ -2813,6 +2851,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.facing = i;
             java.lang.Integer num2 = (java.lang.Integer) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION);
             this.sensorOrientation = num2 == null ? 90 : num2.intValue();
+            java.lang.Boolean hasFlash = (java.lang.Boolean) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            this.flashAvailable = hasFlash != null && hasFlash.booleanValue();
             android.hardware.camera2.params.StreamConfigurationMap streamMap = (android.hardware.camera2.params.StreamConfigurationMap) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             this.streamMap = streamMap;
             android.util.Size chooseReaderSize = chooseReaderSize(streamMap);
@@ -3267,6 +3307,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
         takePhoto(false);
     }
 
+    /**
+     * Whether this still should fire the flash.
+     *
+     * Auto only, and only when the light the guidance already measures is low, so the flash is
+     * never a surprise in a lit room. It never fires while recording, because the recording is
+     * the thing he cannot redo.
+     */
+    private boolean shouldFlash() {
+        if (!this.flashAuto || !this.flashAvailable || this.recording) {
+            return false;
+        }
+        int light = this.curBoxLuma >= 0 ? this.curBoxLuma : this.lastLuma;
+        return light >= 0 && light < 80;
+    }
+
+    /** The switch reads its own state out, so focus tells him off or auto without a press. */
+    private void updateFlashLabel() {
+        if (this.flashBox == null) {
+            return;
+        }
+        java.lang.String state = !this.flashAvailable
+                ? "Flashlight for photos. This camera has no flash."
+                : (this.flashAuto ? "Flashlight for photos: auto. It fires only when the light is low."
+                                   : "Flashlight for photos: off.");
+        this.flashBox.setContentDescription(com.instinct.videorecorder.Lang.tr(state));
+    }
+
     /** One place that counts a lost shot and names the stage it was lost at. */
     private void photoLost(java.lang.String stage, java.lang.String sayLine) {
         this.lastFailStage = stage;
@@ -3380,6 +3447,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 builder.set(android.hardware.camera2.CaptureRequest.JPEG_ORIENTATION, java.lang.Integer.valueOf(jpegOrientation()));
             } catch (java.lang.Throwable th3) {
             }
+            try {
+                if (shouldFlash()) {
+                    builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_SINGLE));
+                    this.flashFires++;
+                    logEvent("flash fired for the still, light was low");
+                } else {
+                    builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+                }
+            } catch (java.lang.Throwable thFlash) {
+            }
             this.session.capture(builder.build(), null, bgHandler());
             // The click goes at the instant the capture is handed to the camera, not when the
             // file lands, so what he hears is the shot itself.
@@ -3454,6 +3531,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         try {
                             builder.set(android.hardware.camera2.CaptureRequest.JPEG_ORIENTATION, java.lang.Integer.valueOf(com.instinct.videorecorder.MainActivity.this.jpegOrientation()));
                         } catch (java.lang.Throwable th3) {
+                        }
+                        try {
+                            if (com.instinct.videorecorder.MainActivity.this.shouldFlash()) {
+                                builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_SINGLE));
+                                com.instinct.videorecorder.MainActivity.this.flashFires++;
+                                com.instinct.videorecorder.MainActivity.this.logEvent("flash fired for the large still, light was low");
+                            } else {
+                                builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+                            }
+                        } catch (java.lang.Throwable thFlash) {
                         }
                         com.instinct.videorecorder.MainActivity.this.lastShotHighRes = true;
                         session.capture(builder.build(), null, com.instinct.videorecorder.MainActivity.this.bgHandler());
