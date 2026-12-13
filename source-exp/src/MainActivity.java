@@ -193,6 +193,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int shotLiveLuma = -1;
     private java.lang.String mapUsed = "plain";
     private int shotTries;
+    // Every way a shot can be lost, counted by stage, so his report names the stage instead of
+    // only a number. A stage that was retried and then worked is not a lost photo.
+    private volatile int failCapture, failLargeSave, failOrdSave, failWrite, failLargeSession, failLargeTimeout, failNotReady;
+    private volatile int retriesAfterFailure;
+    private volatile String lastFailStage = "none";
+    private volatile boolean captureRetryArmed;
     private volatile boolean retryNormalShot;
     /** Whether the still itself had a face in it, which is not the same as the live count. */
     private volatile boolean shotFaceInStill;
@@ -1843,6 +1849,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Last photo written: ").append(this.lastPhotoDims).append(", via ").append(this.lastShotHighRes ? "the large still" : "the ordinary capture").append("\n");
         sb.append("Large still size: ").append(this.highResSize == null ? "none offered by the camera" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append(", path ").append(this.highResBroken ? "given up for this session after a failure" : "in use").append("\n");
         sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
+        sb.append("Photo failures: ").append(this.photosFailed).append(" lost of ").append(this.photosTaken + this.photosFailed)
+                .append(" attempts, by stage - capture request ").append(this.failCapture)
+                .append(", large still save ").append(this.failLargeSave)
+                .append(", ordinary save ").append(this.failOrdSave)
+                .append(", file write ").append(this.failWrite)
+                .append(", large still session refused ").append(this.failLargeSession)
+                .append(", no picture in six seconds ").append(this.failLargeTimeout)
+                .append(", photo mode never came back ").append(this.failNotReady)
+                .append(", silent retries that then worked ").append(this.retriesAfterFailure)
+                .append(", last stage ").append(this.lastFailStage).append("\n");
         sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
@@ -3251,6 +3267,25 @@ public class MainActivity extends android.app.Activity implements android.view.S
         takePhoto(false);
     }
 
+    /** One place that counts a lost shot and names the stage it was lost at. */
+    private void photoLost(java.lang.String stage, java.lang.String sayLine) {
+        this.lastFailStage = stage;
+        this.photosFailed++;
+        this.photoBusy = false;
+        this.captureRetryArmed = false;
+        if (stage.startsWith("capture request")) {
+            this.failCapture++;
+        } else if (stage.startsWith("large still save")) {
+            this.failLargeSave++;
+        } else if (stage.startsWith("ordinary save")) {
+            this.failOrdSave++;
+        } else if (stage.startsWith("file write")) {
+            this.failWrite++;
+        }
+        logEvent("photo lost at " + stage);
+        say(com.instinct.videorecorder.Lang.tr(sayLine));
+    }
+
     /**
      * @param mustBeTight true for every automatic shot: it is refused outside the tight band, so
      *                    no future change can quietly let a photo out of the margin the tone is
@@ -3285,6 +3320,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }, 350L);
             } else {
                 this.shotTries = 0;
+                this.failNotReady++;
+                this.lastFailStage = "photo mode never came back";
                 say(com.instinct.videorecorder.Lang.tr("Photo mode is still starting. One moment."));
             }
             return;
@@ -3350,8 +3387,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th4) {
             android.util.Log.w(TAG, "still capture failed", th4);
             this.photoBusy = false;
-            this.photosFailed++;
-            say(com.instinct.videorecorder.Lang.tr("The photo could not be taken."));
+            if (!this.captureRetryArmed) {
+                // One silent second attempt before he is told anything. The usual cause is the
+                // session being rebuilt at the instant the press landed, and that rebuild is the
+                // app's own doing, so he should not hear it as his mistake.
+                this.captureRetryArmed = true;
+                this.retriesAfterFailure++;
+                this.lastFailStage = "capture request, retried silently";
+                logEvent("still capture failed, retrying once: " + th4);
+                this.retryNormalShot = true;
+                try {
+                    createSession(false);
+                } catch (java.lang.Throwable thRetrySession) {
+                    this.retryNormalShot = false;
+                    photoLost("capture request, the retry could not start", "The photo could not be taken.");
+                }
+            } else {
+                photoLost("capture request, twice", "The photo could not be taken.");
+            }
         }
     }
 
@@ -3423,6 +3476,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /** Anything wrong with the large still ends here: rebuild guidance, offer an ordinary photo. */
     private void highResFailed(java.lang.String why) {
+        if (why.startsWith("no picture")) {
+            this.failLargeTimeout++;
+            this.lastFailStage = "large still, no picture in six seconds";
+        } else {
+            this.failLargeSession++;
+            this.lastFailStage = "large still, session or request refused";
+        }
         this.highResBroken = true;
         this.highResPending = false;
         this.photoBusy = false;
@@ -3450,9 +3510,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.savePhoto(data, image.getWidth(), image.getHeight());
             } catch (java.lang.Throwable th) {
                 android.util.Log.w(TAG, "large photo save failed", th);
-                com.instinct.videorecorder.MainActivity.this.photosFailed++;
-                com.instinct.videorecorder.MainActivity.this.photoBusy = false;
-                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("The photo could not be saved."));
+                // Not counted as a lost photo: the same press still gets an ordinary one, and the
+                // stage is counted so his report can name it.
+                com.instinct.videorecorder.MainActivity.this.failLargeSave++;
+                com.instinct.videorecorder.MainActivity.this.lastFailStage = "large still save";
+                com.instinct.videorecorder.MainActivity.this.highResFailed("the large photo could not be saved: " + th);
             } finally {
                 if (image != null) {
                     try {
@@ -3495,9 +3557,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.savePhoto(data, image.getWidth(), image.getHeight());
             } catch (java.lang.Throwable th) {
                 android.util.Log.w(TAG, "photo save failed", th);
-                com.instinct.videorecorder.MainActivity.this.photosFailed++;
-                com.instinct.videorecorder.MainActivity.this.photoBusy = false;
-                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr("The photo could not be saved."));
+                com.instinct.videorecorder.MainActivity.this.photoLost("ordinary save", "The photo could not be saved.");
             } finally {
                 if (image != null) {
                     try {
@@ -3538,9 +3598,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 } catch (java.io.IOException e) {
                 }
             }
-            this.photosFailed++;
-            this.photoBusy = false;
-            say(com.instinct.videorecorder.Lang.tr("The photo could not be saved."));
+            photoLost("file write", "The photo could not be saved.");
             return;
         }
         try {
@@ -3561,6 +3619,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.photosTaken++;
         this.photoBusy = false;
+        this.captureRetryArmed = false;
         // The click has already said it happened. The voice only ever speaks a problem.
         final java.lang.String spoken = com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : "");
         say(spoken);

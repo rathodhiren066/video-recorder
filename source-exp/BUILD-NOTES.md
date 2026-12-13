@@ -437,3 +437,20 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   uninstall and no lost data. versionCode 77, versionName 8.12, shown in the report's "App:" line.
 - Nothing else changed: same code, same guidance, same thresholds, same photo path, same signing key.
   The videos still land in Movies/Video Recorder, which is a folder name, not the app name.
+
+## 8.13 (versionCode 78) - naming the stage a photo is lost at, and one silent retry first
+
+- His 8.12 report said "photos taken 6, failed 4" with the large still working (4080x3060 on the back
+  camera). Four counts with no stage is not enough to fix anything, so every way a shot can be lost
+  now has its own counter and the ANSWERS FIRST block carries one line: lost of attempts, then
+  capture request, large still save, ordinary save, file write, large still session refused, no
+  picture in six seconds, photo mode never came back, silent retries that then worked, and the last
+  stage by name.
+- A capture request that throws is now retried once silently before he is told anything. The usual
+  cause is the guidance session being rebuilt at the instant the press lands, which is the app's own
+  doing, so it should not reach him as "the photo could not be taken". Only a second failure is
+  counted and spoken.
+- A large still whose save throws now goes through the existing fallback instead of counting a lost
+  photo: the still is marked broken for the session, the guidance session is rebuilt, and the same
+  press takes an ordinary photo, with the stage counted for the report.
+- Nothing about the name, the tones, the guidance lines or the photo result wording changed.
