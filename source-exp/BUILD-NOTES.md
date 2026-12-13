@@ -191,3 +191,44 @@ deliberately not taken: he wants it running continuously, and it is his call, no
   the click still sounds. A failed capture plays no click; he hears the spoken failure line instead.
 - Still unchanged: detector configuration (ML Kit FAST, no landmarks/contours/classification), the
   guidance wording, the tones, the earphone rule, the close-all teardown and the recording path.
+
+## 8.0-mlkit (versionCode 64) - the one batch
+
+Fixes
+- "What does the camera see?" now actually speaks. It used to be put on the shared speech queue,
+  which every guidance line flushes and every centred-state change stops, so he never heard it.
+  Now it stops the voice, speaks the verdict first, then three short lines, all in his language,
+  and holds guidance speech (not the tones, shutter or vibration) for 22 seconds so nothing can
+  cut it. The report logs the press, the line count, the characters and the utterance ids.
+- "Save my good spot" and "Go back to my spot" are gone, with the saved-spot storage, the 30 second
+  walk-back coaching and their report line. He was being asked to judge which framing was good.
+
+Photo checks, after every still (spoken only when one fails; numbers always in the report)
+- Almost black, or a covered lens, or too dark: mean luma and the dark-pixel share.
+- Washed out: the share of blown pixels.
+- Light above, on his forehead: top third against bottom third of the face box. Then side light.
+- Head turned or tilted at the instant of the shot: the pose states sampled at capture.
+- More than one face, and a face at the edge.
+- Sharpness: measured and written to the report only. No spoken verdict until his own photos set
+  the threshold.
+
+Recording summary
+- Frame by frame, how much of the take his face was actually in, and where it was not. Spoken after
+  the take-length line: "You were in frame the whole time." or "You were out of frame for 4 seconds.
+  Between 0:34 and 0:38."
+
+Live guidance
+- Phone tilt from the accelerometer: "The phone is tilted. Hold it level." once per episode, only
+  while the camera is seeing him, 14 degrees in and 7 degrees out.
+- Multi-face was already spoken; the count line and the post-shot check both use it.
+
+Loud mode
+- A setting that holds the phone's media volume at maximum while the app is open, so guidance and
+  tones carry in a noisy room. The level he had is put back when he leaves the app or turns it off.
+
+Naming
+- "Name this photo" opens a name box; the name becomes the file name, so it travels into the gallery
+  and into the share.
+
+Not in this build: the earphone stereo pan of the tone. It touches the one thing he depends on most
+to hear "centred", and it gets its own build rather than riding along with twelve other changes.
