@@ -341,3 +341,22 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   his face on a 2.16 to 1 still.
 - The report now prints three things plainly: every JPEG size the camera offers, every high
   resolution JPEG size it offers (getHighResolutionOutputSizes), and which still was chosen and why.
+
+## 8.9-mlkit (versionCode 73) - the final one: the big still, with a floor under it
+
+- The large still: the camera exposes its 13 megapixel sizes only through the high-resolution list,
+  which cannot share a session with the preview and the analysis stream. So a photo now closes the
+  guidance session, opens a still-only session at the largest 4:3 the high-resolution list offers
+  (4160x3120 expected on this sensor), takes the shot, and rebuilds the guidance session the moment
+  the file is written.
+- Every failure path is one place, highResFailed: session refused, capture request threw, no picture
+  within six seconds, or the rebuild failing. It marks the large still broken for the rest of the
+  session, rebuilds guidance, and retries the ordinary capture automatically in the same press, so
+  he always gets a photo and never has to press twice.
+- He hears "Taking the big photo. One moment." before the swap, because the reconfiguration is a
+  moment of silence and silence makes him think the work stopped. The shutter click still marks the
+  capture itself.
+- The report prints the ordinary JPEG list, the high-resolution list, which still was chosen and why,
+  and which path each photo took.
+- Size choices are recomputed on every camera open, not only the first, so a flip to the other lens
+  cannot leave a stale size behind.

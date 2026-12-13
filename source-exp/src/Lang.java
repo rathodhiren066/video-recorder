@@ -44,6 +44,15 @@ public final class Lang {
     }
 
     static {
+        p("Taking the big photo. One moment.",
+          "बड़ी फोटो ले रहे हैं। एक पल रुकिए।",
+          "મોટો ફોટો લઈ રહ્યા છીએ. એક ક્ષણ થોભો.");
+        p("The big photo did not work on this phone, so this one is at the normal size.",
+          "इस फोन पर बड़ी फोटो नहीं बनी, इसलिए यह फोटो सामान्य साइज़ में है।",
+          "આ ફોન પર મોટો ફોટો બન્યો નહીં, તેથી આ ફોટો સામાન્ય સાઇઝમાં છે.");
+        p("The big photo did not work on this phone. Press Take a photo again and it will use the normal size.",
+          "इस फोन पर बड़ी फोटो नहीं बनी। फिर से फोटो लें दबाएँ, अब सामान्य साइज़ में बनेगी।",
+          "આ ફોન પર મોટો ફોટો બન્યો નહીં. ફરી ફોટો લો દબાવો, હવે સામાન્ય સાઇઝમાં બનશે.");
         p("Your earphones are on the Bluetooth call link, which carries one channel, so the tone cannot come from one side. Wired earphones will give you the side.",
           "आपके ईयरफोन ब्लूटूथ कॉल लिंक पर हैं, जो एक ही चैनल देता है, इसलिए सुर एक तरफ से नहीं आ सकती। तार वाले ईयरफोन से आपको साइड मिलेगी।",
           "તમારા ઇયરફોન બ્લૂટૂથ કૉલ લિંક પર છે, જે એક જ ચેનલ આપે છે, તેથી સૂર એક બાજુથી આવી શકતો નથી. તારવાળા ઇયરફોન સાથે તમને બાજુ મળશે.");
