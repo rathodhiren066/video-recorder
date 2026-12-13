@@ -412,13 +412,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
             public void onInit(int i) {
                 if (i == 0) {
                     com.instinct.videorecorder.MainActivity.this.setupVoice();
-                } else {
-                    com.instinct.videorecorder.MainActivity.this.ttsInitError = i;
-                    android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "speech engine did not start: " + i);
+                    return;
+                }
+                com.instinct.videorecorder.MainActivity.this.ttsInitError = i;
+                android.util.Log.w(com.instinct.videorecorder.MainActivity.TAG, "speech engine did not start: " + i);
+                // One retry on the system default engine. The named engine comes from the
+                // phone's own setting and may be a third-party app that cannot be bound from
+                // here, which is what error -1 looks like. Falling straight to TalkBack would
+                // put every spoken line into a queue we cannot see, so try the default first.
+                if (!com.instinct.videorecorder.MainActivity.this.ttsRetried) {
+                    com.instinct.videorecorder.MainActivity.this.ttsRetried = true;
+                    try {
+                        if (com.instinct.videorecorder.MainActivity.this.tts != null) {
+                            com.instinct.videorecorder.MainActivity.this.tts.shutdown();
+                        }
+                    } catch (java.lang.Throwable thShut) {
+                    }
+                    try {
+                        com.instinct.videorecorder.MainActivity.this.tts = new android.speech.tts.TextToSpeech(com.instinct.videorecorder.MainActivity.this, this);
+                        com.instinct.videorecorder.MainActivity.this.logEvent("named speech engine " + engineNameForReport + " refused with " + i + ", trying the system default engine");
+                    } catch (java.lang.Throwable thRetry) {
+                        com.instinct.videorecorder.MainActivity.this.logEvent("the system default speech engine could not be started either: " + thRetry);
+                    }
                 }
             }
         };
         java.lang.String engine = systemVoiceEngine();
+        this.engineNameForReport = engine == null ? "the system default" : engine;
         if (engine != null) {
             this.tts = new android.speech.tts.TextToSpeech(this, onInitListener, engine);
         } else {
@@ -579,6 +599,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             sb.append(", rate ").append(this.ttsRate).append(", pitch ").append(this.ttsPitch);
         } else {
             sb.append("app speech engine not started, guidance spoken by TalkBack, start error ").append(this.ttsInitError);
+            sb.append(", named engine ").append(this.engineNameForReport).append(this.ttsRetried ? ", retried on the system default and that failed too" : ", no retry made");
             sb.append(", system engine ").append(systemVoiceEngine == null ? "unset" : systemVoiceEngine);
         }
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
@@ -1102,6 +1123,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long lastDropMs = 0L;
     private boolean lastTakePlayable;
     private int ttsInitError = 0;
+    private boolean ttsRetried;
+    private java.lang.String engineNameForReport;
     private long lastCentredAt;
     private int cropPassRuns;
     private boolean headphonesSeen;
@@ -1514,7 +1537,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", tone played ").append(this.centredTones).append(" times")
                 .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times")
                 .append(", centre cue running: ").append(this.cueGate.running() ? "yes" : "no")
-                .append(", the tone runs exactly while the guidance says centred, with no hold of its own").append("\n");
+                .append(", the tone follows the same decision on the same frame with no hold of its own, and the spoken line goes out through ")
+                .append(this.ttsReady ? "the app's own speech engine" : "TalkBack, which queues it out of our sight")
+                .append(", so a spoken line can run behind the tone").append("\n");
         com.instinct.videorecorder.MpFaceMesh.Mesh meshReport = this.lastMesh;
         com.instinct.videorecorder.MpFaceMesh meshObject = this.mesh;
         java.lang.StringBuilder head = sb.append("Head: ");
