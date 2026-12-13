@@ -123,6 +123,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean lastSpokenCentred;
     private int speechCutOnFlip;
     private int summarySkippedBusy;
+    private int speechLanguageResult = -999;
     private long offCueSpells;
     private static final long OFF_GAP_MS = 900L;
     private volatile com.instinct.videorecorder.MpFaceMesh mesh;
@@ -620,6 +621,38 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.ttsReady = true;
         this.logEvent("speech engine " + this.ttsEngine + ", voice " + this.ttsVoiceName + ", language " + this.ttsLang);
+        applySpeechLanguage();
+    }
+
+    /**
+     * Points the speech engine at the language the app is speaking, but only when the engine has
+     * a voice for it.
+     *
+     * His report shows the engine's own voice set to English while the app hands it Hindi or
+     * Gujarati text, so the words were read by a voice that was never meant to say them. That
+     * does not change the meaning, but it changes how long a line takes and how well it carries,
+     * and the length is what lets a spoken line outlive the state it describes. If the engine has
+     * no voice for the chosen language the setting is left alone rather than risking silence,
+     * and the report says which of the two happened.
+     */
+    private void applySpeechLanguage() {
+        try {
+            if (this.tts == null || !this.ttsReady || com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.EN) {
+                this.speechLanguageResult = android.speech.tts.TextToSpeech.LANG_AVAILABLE;
+                return;
+            }
+            java.util.Locale want = com.instinct.videorecorder.Lang.current == com.instinct.videorecorder.Lang.HI ? new java.util.Locale("hi", "IN") : new java.util.Locale("gu", "IN");
+            int result = this.tts.setLanguage(want);
+            this.speechLanguageResult = result;
+            if (result == android.speech.tts.TextToSpeech.LANG_MISSING_DATA || result == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                this.tts.setLanguage(java.util.Locale.ENGLISH);
+                this.logEvent("the speech engine has no voice for " + want + ", so the text is read by its English voice");
+            } else {
+                this.logEvent("speech language set to " + want + ", result " + result);
+            }
+        } catch (java.lang.Throwable th) {
+            this.logEvent("could not set the speech language: " + th);
+        }
     }
 
     private java.lang.String voiceLine() {
@@ -639,6 +672,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
         sb.append(", lines handed to speech ").append(this.utterSeq);
         sb.append(", speech cut when the tone changed state ").append(this.speechCutOnFlip).append(" times, summaries skipped rather than queued ").append(this.summarySkippedBusy).append(" times");
+        sb.append(", voice for the chosen language: ").append(this.speechLanguageResult == android.speech.tts.TextToSpeech.LANG_MISSING_DATA ? "missing on this engine" : this.speechLanguageResult == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED ? "not supported by this engine" : this.speechLanguageResult == -999 ? "not asked yet" : "available");
         if (this.ttsReady) {
             sb.append(", started ").append(this.utterStarted);
         }
@@ -1455,6 +1489,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return;
         }
         com.instinct.videorecorder.Lang.current = i2;
+        applySpeechLanguage();
         this.prefs.edit().putInt("lang", i2).apply();
         relabel();
         this.lastGuideText = null;
