@@ -536,3 +536,24 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
 - Nothing else changed: sound routing on the media stream, the front camera reporting no flash, the
   recording light, the photo flashlight, the per-stage failure counters, guidance wording, name,
   package id and signing key.
+
+## 8.18 (versionCode 83) - one Settings screen, and Settings at the top
+
+- Everything that is a setting now lives behind one button named "Settings", placed at the top of the
+  main screen, above the mode switches, so it is the first control he reaches.
+- The Settings screen is a plain vertical list with a heading that reads "Settings", then:
+  1 Back to the main screen, 2 Guidance language, 3 Quality, 4 Guidance repeat speed, 5 Record sound,
+  6 Loud mode, 7 Vibrate once when the face comes to the centre, 8 Flashlight for photos,
+  9 Keep a light on while recording, 10 Auto photo, 11 Where is my face now?,
+  12 What does the camera see?, 13 Send diagnostic report, 14 Send full diagnostic report.
+  Each keeps its own label, its focus-time state reading and its spoken change line.
+- Opening Settings speaks "Settings." and moves focus to the heading; the first item is Back, and the
+  system back gesture works too. Closing speaks "Main screen." and puts focus back on the Settings
+  button. A result panel that was showing comes back when Settings closes.
+- Left on the main screen: the mode switch, the camera switch, Start, Pause, Stop, Take a photo, the
+  Settings button, and the whole after-the-shot panel (play, pause, save, share, delete, name, record
+  another, take another photo). He said those must stay outside, and they do.
+- Resume already existed: the Pause button turns into "Resume recording" while paused and continues the
+  same file, because the recorder is paused and resumed rather than restarted. Nothing new was needed.
+- Nothing else changed: recording light, photo flashlight, sound routing, per-stage counters, guidance
+  wording, tones, thresholds, name, package id and signing key are 8.17's.

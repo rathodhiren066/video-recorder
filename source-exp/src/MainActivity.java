@@ -88,6 +88,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.hardware.camera2.CameraCaptureSession session;
     private boolean sessionReady;
     private android.widget.LinearLayout settingsPanel;
+    // The Settings screen: everything that is a setting lives behind one named button, so the
+    // main screen holds only what he uses while shooting.
+    private android.widget.LinearLayout settingsScreen;
+    private android.widget.Button btnSettings;
+    private android.widget.Button btnSettingsBack;
+    private android.widget.TextView settingsHeading;
+    private boolean resultWasVisible;
     private volatile com.instinct.videorecorder.MainActivity.Snap snap;
     private android.widget.CheckBox soundBox;
     private android.widget.TextView status;
@@ -1627,7 +1634,54 @@ public class MainActivity extends android.app.Activity implements android.view.S
         linearLayout5.setOrientation(1);
         this.resultPanel.setVisibility(8);
         linearLayout2.addView(this.resultPanel);
-        linearLayout2.addView(this.settingsPanel);
+        // ---- Settings screen ----------------------------------------------------------
+        android.widget.LinearLayout screen = new android.widget.LinearLayout(this);
+        this.settingsScreen = screen;
+        screen.setOrientation(1);
+        screen.setVisibility(8);
+        android.widget.TextView heading = new android.widget.TextView(this);
+        this.settingsHeading = heading;
+        heading.setText(com.instinct.videorecorder.Lang.tr("Settings"));
+        heading.setContentDescription(com.instinct.videorecorder.Lang.tr("Settings"));
+        heading.setTextColor(-1);
+        heading.setTextSize(22.0f);
+        heading.setFocusable(true);
+        heading.setFocusableInTouchMode(true);
+        screen.addView(heading);
+        android.widget.Button back = addButton(screen, "Back to the main screen");
+        this.btnSettingsBack = back;
+        back.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.showSettings(false);
+            }
+        }));
+        // The settings panel and the four report and helper buttons move in here.
+        if (this.settingsPanel.getParent() != null) {
+            ((android.view.ViewGroup) this.settingsPanel.getParent()).removeView(this.settingsPanel);
+        }
+        screen.addView(this.settingsPanel);
+        android.view.View[] intoSettings = new android.view.View[]{this.btnAuto, this.btnWhere, this.btnDiagnose, this.btnReport, this.btnFullReport};
+        for (int si = 0; si < intoSettings.length; si++) {
+            if (intoSettings[si] != null && intoSettings[si].getParent() != null) {
+                ((android.view.ViewGroup) intoSettings[si].getParent()).removeView(intoSettings[si]);
+            }
+            if (intoSettings[si] != null) {
+                screen.addView(intoSettings[si]);
+            }
+        }
+        linearLayout2.addView(screen);
+        // The one door to it, at the top of the main screen above the mode switches.
+        android.widget.Button settingsButton = addButton(this.recordPanel, "Settings");
+        this.btnSettings = settingsButton;
+        this.recordPanel.removeView(settingsButton);
+        this.recordPanel.addView(settingsButton, 0, new android.widget.LinearLayout.LayoutParams(-1, dp(52)));
+        settingsButton.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.showSettings(true);
+            }
+        }));
         android.widget.VideoView videoView = new android.widget.VideoView(this);
         this.player = videoView;
         videoView.setLayoutParams(new android.widget.LinearLayout.LayoutParams(-1, dp(220)));
@@ -1738,6 +1792,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
     static final java.lang.String[] LANG_UI = {"English", "Hindi", "Gujarati"};
+
+    /** Opens or closes the Settings screen. Nothing is hidden behind a gesture. */
+    private void showSettings(boolean on) {
+        if (this.settingsScreen == null || this.recordPanel == null) {
+            return;
+        }
+        if (on) {
+            this.resultWasVisible = this.resultPanel != null && this.resultPanel.getVisibility() == 0;
+            this.recordPanel.setVisibility(8);
+            if (this.resultPanel != null) {
+                this.resultPanel.setVisibility(8);
+            }
+            this.settingsScreen.setVisibility(0);
+            say(com.instinct.videorecorder.Lang.tr("Settings."));
+            if (this.settingsHeading != null) {
+                this.settingsHeading.requestFocus();
+            }
+        } else {
+            this.settingsScreen.setVisibility(8);
+            this.recordPanel.setVisibility(0);
+            if (this.resultWasVisible && this.resultPanel != null) {
+                this.resultPanel.setVisibility(0);
+            }
+            say(com.instinct.videorecorder.Lang.tr("Main screen."));
+            if (this.btnSettings != null) {
+                this.btnSettings.requestFocus();
+            }
+        }
+    }
 
     private void trLabel(android.widget.TextView textView, java.lang.String str) {
         textView.setText(com.instinct.videorecorder.Lang.tr(str));
