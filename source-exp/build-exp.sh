@@ -44,9 +44,19 @@ print('unsigned', os.path.getsize(out))
 PY
 
 $BT/zipalign -f -p 4 build/exp-unsigned.apk build/exp-aligned.apk
-$BT/apksigner sign --ks keystore.jks --ks-key-alias vr --ks-pass pass:vrpass123 --key-pass pass:vrpass123 \
-    --out build/VideoRecorder-6.0-mlkit.apk build/exp-aligned.apk
-$BT/apksigner verify --print-certs build/VideoRecorder-6.0-mlkit.apk | head -3
-$BT/aapt2 dump badging build/VideoRecorder-6.0-mlkit.apk | head -2
-ls -la build/VideoRecorder-6.0-mlkit.apk
-sha256sum build/VideoRecorder-6.0-mlkit.apk
+# The keystore passphrase is never stored in this repo and never on a command line. Supply it
+# through VR_KS_PASS, or put it in a file outside the repo and point VR_KS_PASS_FILE at it.
+if [ -z "${VR_KS_PASS:-}" ] && [ -n "${VR_KS_PASS_FILE:-}" ] && [ -r "$VR_KS_PASS_FILE" ]; then
+    VR_KS_PASS=$(head -1 "$VR_KS_PASS_FILE")
+fi
+if [ -z "${VR_KS_PASS:-}" ]; then
+    echo "VR_KS_PASS is not set. The keystore passphrase is not kept in this repo; see BUILD-NOTES." >&2
+    exit 1
+fi
+export VR_KS_PASS
+$BT/apksigner sign --ks keystore.jks --ks-key-alias vr --ks-pass env:VR_KS_PASS --key-pass env:VR_KS_PASS \
+    --out "build/VideoRecorder-$VER.apk" build/exp-aligned.apk
+$BT/apksigner verify --print-certs "build/VideoRecorder-$VER.apk" | head -3
+$BT/aapt2 dump badging "build/VideoRecorder-$VER.apk" | head -2
+ls -la "build/VideoRecorder-$VER.apk"
+sha256sum "build/VideoRecorder-$VER.apk"

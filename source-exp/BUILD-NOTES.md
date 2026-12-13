@@ -20,9 +20,17 @@ as the moving link, so a build can never change under the user or the agent test
 - JDK 17 (built with `/tmp/sdk/jdk-17.0.21.1+2`)
 - Android build-tools 34 and `android.jar` for API 35 (`/tmp/sdk/android-14`, `/tmp/sdk/android-35`)
 - `javac` must be run with `-encoding UTF-8`; the sources carry Hindi and Gujarati strings.
-- Signing: `keystore.jks`, alias `vr`, store and key password `vrpass123`. The certificate
-  SHA-256 is `b2f73366a04205920810ca4f346a009304996e1fae5c8617744f427b1db05a85`. Every build so
-  far is signed with it, so it must be kept or upgrades will not install over each other.
+- Signing: `keystore.jks`, alias `vr`. The certificate SHA-256 is
+  `b2f73366a04205920810ca4f346a009304996e1fae5c8617744f427b1db05a85`. Every build so far is
+  signed with it, so it must be kept or upgrades will not install over each other.
+- **The keystore and its passphrase are not in this repo and must never be committed.** Keep the
+  file outside the tree and supply the passphrase at build time through the `VR_KS_PASS`
+  environment variable, or put it in a file outside the repo and set `VR_KS_PASS_FILE` to that
+  path. `build-exp.sh` hands it to `apksigner` with `env:`, so it never appears on a command line
+  either. Older revisions of this file and of `build-exp.sh` carried the passphrase in plain
+  text; those are left alone rather than rewriting history, but nothing new may repeat it. The
+  certificate fingerprint above is public on purpose: it is how a build is checked against the
+  one the phone already trusts.
 
 ## Master build
 
