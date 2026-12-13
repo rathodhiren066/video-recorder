@@ -290,3 +290,18 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   happened to land centred.
 - The photo result block, the single voice, the named light directions, the speed and the earphone
   pan are untouched.
+
+## 8.5-mlkit (versionCode 69) - the summary gets its turn, words wait, report fits
+
+- Summary priority: if the verdict has been stable two seconds and the summary has not been said for
+  ten, it is spoken with flush and is allowed to interrupt a guidance line. It is never queued, so it
+  can never be stale. The old "skip if busy" path is what starved it to 106 seconds of silence.
+- Words wait a quarter second, the tone does not: a new spoken line must persist 250 ms before it
+  starts, and no line starts at all when the face box is within 1 per cent of the centred boundary.
+  The speech cut itself is unchanged. This is only about not starting a line that is about to die.
+- Report fits the 4096-character message limit that truncated his last two reports at exactly 4096:
+  an ANSWERS FIRST block at the top (photo mode and still size, pan, tilt and loud mode, centre now,
+  voice and cut counts, report button, take frames, photo result, guidance voice, TalkBack and the
+  centre band), then the usual detail. The shared report is cut at a line boundary at 4000 characters
+  with a note, and "Send full diagnostic report" shares the uncapped one.
+- Only the last three photo entries are printed in the report, to keep the answers inside the cap.

@@ -19,6 +19,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.Button btnPausePlay;
     private android.widget.Button btnPlay;
     private android.widget.Button btnReport;
+    private android.widget.Button btnFullReport;
     private android.widget.Button btnSave;
     private android.widget.Button btnShare;
     private android.widget.Button btnStart;
@@ -192,6 +193,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean lastSpokenCentred;
     private int speechCutOnFlip;
     private int summarySkippedBusy;
+    private int summaryInterrupts;
+    private java.lang.String heldSpeakKey = "";
+    private long heldSpeakAt;
+    private int speakHeldAtBoundary;
     private int speechLanguageResult = -999;
     private long offCueSpells;
     private static final long OFF_GAP_MS = 900L;
@@ -1382,6 +1387,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
         this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
         this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
+        this.btnFullReport = addButton(this.recordPanel, "Send full diagnostic report");
         android.view.ViewGroup reportParent = (android.view.ViewGroup) this.btnReport.getParent();
         if (reportParent != null) {
             reportParent.removeView(this.btnReport);
@@ -1510,6 +1516,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             @Override // android.view.View.OnClickListener
             public void onClick(android.view.View view) {
                 com.instinct.videorecorder.MainActivity.this.shareReport();
+            }
+        }));
+        this.btnFullReport.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareFullReport();
             }
         }));
         android.widget.LinearLayout linearLayout5 = new android.widget.LinearLayout(this);
@@ -1860,6 +1872,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th) {
             sb.append("App: version could not be read\n");
         }
+        // Answers first: a report that gets cut in transit must cost us detail, not answers.
+        sb.append("ANSWERS FIRST\n");
+        sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
+        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo ").append(this.stereoBroken ? "off after a failure" : (headphonesOn() ? "on" : "idle, no earphones")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(", failures ").append(this.stereoFailures).append("\n");
+        sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
+        sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
+        sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
+        sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
+        sb.append("Guidance voice: the app's own engine only; accessibility announcements only while the engine is not ready\n");
+        sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
+        sb.append("Centre now: ").append(this.centredNow ? "inside the band" : "outside the band").append(", across ").append(pct(this.curDx)).append(", down ").append(pct(this.curDy)).append(", entries ").append(this.centredEntries).append(", tone ").append(this.centredTones).append(", off blips ").append(this.offCueBlips).append(", dark warning ").append(this.darkState ? "on" : "off").append("\n");
+        sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
+        sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
         sb.append("ML Kit detector: ").append(mlkitReport == null ? "not created" : mlkitReport.status)
@@ -2043,18 +2068,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
-        sb.append("Centre band in use: photo only inside across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" of width and down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append(" of height around the 0.45 line, tone holds to ").append(pct(com.instinct.videorecorder.Guide.LEAVE_X)).append(" and ").append(pct(com.instinct.videorecorder.Guide.LEAVE_Y)).append(", box clear of every frame edge by ").append(pct(0.05d)).append("\n");
-        for (int pi = 0; pi < this.photoFacts.size(); pi++) {
-            sb.append("Photo offsets ").append(pi + 1).append(" of ").append(this.photoFacts.size()).append(": ").append(this.photoFacts.get(pi)).append("\n");
+        int firstFact = java.lang.Math.max(0, this.photoFacts.size() - 3);
+        for (int pi = firstFact; pi < this.photoFacts.size(); pi++) {
+            sb.append("Photo ").append(pi + 1).append(" of ").append(this.photoFacts.size()).append(": ").append(this.photoFacts.get(pi)).append("\n");
         }
-        sb.append("Camera report button: last press ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append(", guidance speech held for 22 seconds after it so nothing can cut it\n");
-        sb.append("Last take frames: ").append(this.lastTakeFrames == null ? "no take yet" : this.lastTakeFrames).append("\n");
-        sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
-        sb.append("Guidance voice: the app's own engine only; accessibility announcements are used only while the engine is not ready. TalkBack is off the guidance line and still reads every button\n");
-        sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on, the app holds its own guidance while his fingers are on the screen" : "off").append("\n");
-        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo panning ").append(this.stereoBroken ? "off after a failure, mono in use" : (headphonesOn() ? "on" : "idle, no earphones so the speaker path is unchanged")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(" (-1 left, +1 right, 0 both ears), stereo failures ").append(this.stereoFailures).append("\n");
-        sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees, " + (this.tiltState == 1 ? "warning given" : "level enough") : "no sensor reading").append("\n");
-        sb.append("Loud mode: ").append(this.loudMode ? "on, media volume held at maximum while the app is open" : "off").append("\n");
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
         sb.append("Earphones: ").append(headphonesOn() ? this.earphoneType + ", so during a take both tones play into them and the microphone stays clean" : "none connected, so during a take neither tone plays and the short centred chime is used instead").append(this.headphonesSeen ? ", earphones have been seen this session" : "").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
@@ -2106,10 +2123,41 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    /** The uncapped report, for when the short one is not enough. Shared in parts if it is huge. */
+    public void shareFullReport() {
+        java.lang.String str;
+        try {
+            str = buildReport();
+        } catch (java.lang.Throwable th) {
+            str = "The report could not be built: " + th;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+            intent.setType("text/plain");
+            intent.putExtra("android.content.Intent.EXTRA_SUBJECT", "Video recorder full diagnostic report");
+            intent.putExtra("android.content.Intent.EXTRA_TEXT", str);
+            startActivity(android.content.Intent.createChooser(intent, "Send full diagnostic report"));
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            say(com.instinct.videorecorder.Lang.tr("Full report ready. Choose WhatsApp to send it."));
+        } catch (java.lang.Throwable th2) {
+            say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
+        }
+    }
+
     public void shareReport() {
         java.lang.String str;
         try {
             str = buildReport();
+            // The route to him caps a message at 4096 characters, and both reports we received
+            // stopped dead at exactly that. The answers are at the top now, so a cut costs detail.
+            // Cutting here, on a line boundary, means nothing is lost silently mid-sentence.
+            if (str.length() > 4000) {
+                int cut = str.lastIndexOf('\n', 3900);
+                if (cut < 2000) {
+                    cut = 3900;
+                }
+                str = str.substring(0, cut) + "\nReport shortened to fit the message limit. Press Send full diagnostic report for the rest.\n";
+            }
         } catch (java.lang.Throwable th) {
             str = "The report could not be built: " + th;
         }
@@ -2392,6 +2440,22 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (centred) {
             this.lastCentredAt = uptimeMillis;
         }
+        // Words wait a quarter of a second; the tone does not. A line that is about to be killed by
+        // the next state change is better not started, and a line that only exists because his
+        // face is on the boundary is noise. Both are speech-only: the state itself is already
+        // updated above, and the tone has already acted on it.
+        if (!str.equals(this.heldSpeakKey)) {
+            this.heldSpeakKey = str;
+            this.heldSpeakAt = uptimeMillis;
+            return;
+        }
+        if (uptimeMillis - this.heldSpeakAt < 250L) {
+            return;
+        }
+        if (nearBoundary()) {
+            this.speakHeldAtBoundary++;
+            return;
+        }
         boolean quiet = com.instinct.videorecorder.QuietDrift.nearCentre(previousKey) && com.instinct.videorecorder.QuietDrift.nearCentre(str);
         if (uptimeMillis < this.diagnosticUntil) {
             // The camera report is speaking. Guidance waits its turn instead of flushing it away.
@@ -2461,7 +2525,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (!com.instinct.videorecorder.Talk.summaryWanted(key)) {
             return;
         }
-        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 500L) {
+        // Stable for two seconds, and not said for ten: then it is his turn, not the guidance's.
+        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
             return;
         }
         if (key.equals(this.summaryKey) && now - this.summaryAt < 10000L) {
@@ -2472,10 +2537,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastSummary = this.settleSummary();
         // A summary is a position statement. Queued, it would be spoken seconds later about a
         // state he has already left, which is exactly the contradiction he reported. So it is
-        // spoken only when the engine is free and skipped otherwise; it is rebuilt in ten
-        // seconds anyway.
+        // never queued: it is spoken now, and it is allowed to interrupt a guidance line, because
+        // the sentence that says where he stands is worth more than the line it replaces.
         if (this.speechBusy(now)) {
-            this.summarySkippedBusy++;
+            this.summaryInterrupts++;
+            speak(this.lastSummary, true);
         } else {
             speak(this.lastSummary, false);
         }
@@ -3843,6 +3909,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
         long ms = java.lang.Math.max(0L, at - start);
         long secs = ms / 1000L;
         return (secs / 60L) + ":" + (secs % 60L < 10L ? "0" : "") + (secs % 60L);
+    }
+
+    /**
+     * True when his face sits within about one per cent of the centred boundary, where a spoken
+     * line would only be replaced a moment later.
+     */
+    private boolean nearBoundary() {
+        double acrossGap = java.lang.Math.abs(java.lang.Math.abs(this.curDx) - com.instinct.videorecorder.Guide.DEAD_X);
+        double downGap = java.lang.Math.abs(java.lang.Math.abs(this.curDy) - com.instinct.videorecorder.Guide.DEAD_Y);
+        return acrossGap < 0.01d || downGap < 0.01d;
     }
 
     /** A small signed percentage, for the report only. */

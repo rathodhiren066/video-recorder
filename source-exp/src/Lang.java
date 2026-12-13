@@ -44,6 +44,12 @@ public final class Lang {
     }
 
     static {
+        p("Send full diagnostic report",
+          "पूरी जाँच रिपोर्ट भेजें",
+          "પૂરો તપાસ રિપોર્ટ મોકલો");
+        p("Full report ready. Choose WhatsApp to send it.",
+          "पूरी रिपोर्ट तैयार। भेजने के लिए व्हाट्सऐप चुनें।",
+          "પૂરો રિપોર્ટ તૈયાર. મોકલવા માટે વોટ્સએપ પસંદ કરો.");
         p("Take another photo",
           "एक और फोटो लें",
           "બીજો ફોટો લો");
