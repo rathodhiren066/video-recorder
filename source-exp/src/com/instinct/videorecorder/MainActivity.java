@@ -14,6 +14,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.Button btnAgain;
     private android.widget.Button btnDiagnose;
     private android.widget.Button btnFlip;
+    private java.lang.String lastFlipLabel = "";
     private android.widget.Button btnPause;
     private android.widget.Button btnPausePlay;
     private android.widget.Button btnPlay;
@@ -951,6 +952,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             public void onClick(android.view.View view) {
                 com.instinct.videorecorder.MainActivity mainActivity = com.instinct.videorecorder.MainActivity.this;
                 mainActivity.facing = mainActivity.facing == 1 ? 0 : 1;
+                com.instinct.videorecorder.MainActivity.this.updateFlipLabel();
                 com.instinct.videorecorder.MainActivity.this.openCamera();
             }
         }));
@@ -1137,6 +1139,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
+    /**
+     * Names the camera the button will switch to, and tells the screen reader so.
+     *
+     * The label used to be set once when the screen was built, and the translation pass put the
+     * original English key back on every rebuild, so it read "Switch to back camera" whatever
+     * camera was in use. It is now worked out from the camera actually in use, at the moment of
+     * the switch and on every rebuild, and when the words change it is announced, because
+     * TalkBack only reads a button when it gains focus and he never leaves this one focused.
+     */
+    private void updateFlipLabel() {
+        if (this.btnFlip == null) {
+            return;
+        }
+        java.lang.String label = com.instinct.videorecorder.Lang.tr(this.facing == 1 ? "Switch to back camera" : "Switch to front camera");
+        boolean changed = !label.equals(this.lastFlipLabel);
+        this.lastFlipLabel = label;
+        this.btnFlip.setText(label);
+        this.btnFlip.setContentDescription(label);
+        applyTextLocale(this.btnFlip);
+        if (changed && this.btnFlip.isShown()) {
+            try {
+                this.btnFlip.announceForAccessibility(label);
+            } catch (java.lang.Throwable th) {
+            }
+        }
+    }
+
     private void relabel() {
         this.relabelling = true;
         for (int i = 0; i < this.trViews.size(); i++) {
@@ -1146,6 +1175,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             textView.setContentDescription(text);
             applyTextLocale(textView);
         }
+        updateFlipLabel();
         rebuildSpinner(this.quality, QUALITY_UI);
         rebuildSpinner(this.repeatSpinner, REPEAT_UI);
         if (this.quality != null) {
@@ -3380,7 +3410,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         button.setEnabled(this.cameraOpen && !this.recording);
         this.btnFlip.setEnabled(!this.recording);
-        this.btnFlip.setText(com.instinct.videorecorder.Lang.tr(this.facing == 1 ? "Switch to back camera" : "Switch to front camera"));
+        updateFlipLabel();
         this.btnPause.setEnabled(this.recording);
         this.btnPause.setText(com.instinct.videorecorder.Lang.tr(this.paused ? "Resume recording" : "Pause recording"));
         this.btnStop.setEnabled(this.recording);
