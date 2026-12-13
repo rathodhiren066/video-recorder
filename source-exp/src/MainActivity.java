@@ -194,6 +194,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private java.lang.String mapUsed = "plain";
     private int shotTries;
     private volatile boolean retryNormalShot;
+    /** Whether the still itself had a face in it, which is not the same as the live count. */
+    private volatile boolean shotFaceInStill;
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
@@ -3269,9 +3271,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         if (this.photoReader == null || this.session == null || !this.sessionReady || this.cameraDevice == null) {
             // The session is being rebuilt, which is normal for a moment after a large still or a
-            // camera switch. Wait for it rather than count a failure he would hear as an error.
+            // camera switch. A 12 megapixel write plus a session rebuild can take seconds on this
+            // phone, so wait up to three and a half seconds rather than count a failure he would
+            // hear as an error.
             this.photoBusy = false;
-            if (this.shotTries < 4) {
+            if (this.shotTries < 10) {
                 this.shotTries++;
                 this.ui.postDelayed(new java.lang.Runnable() {
                     @Override // java.lang.Runnable
@@ -3583,6 +3587,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private java.lang.String checkPhoto(java.io.File file) {
         this.photoNumbers = "unreadable";
+        this.shotFaceInStill = false;
         try {
             android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
             bounds.inJustDecodeBounds = true;
@@ -3718,6 +3723,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
             int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
             boolean faceInStill = this.shotBoxW > 0.03d && this.shotBoxH > 0.03d && faceN > 0;
+            this.shotFaceInStill = faceInStill;
             int faceMean = faceN > 0 ? (int) (faceSum / faceN) : mean;
             boolean edgeFace = this.shotBoxX < 0.06d || this.shotBoxY < 0.06d || (this.shotBoxX + this.shotBoxW) > 0.94d || (this.shotBoxY + this.shotBoxH) > 0.94d;
 
@@ -3834,10 +3840,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.shotDistCm > 0.0d) {
             sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
         }
-        if (this.shotFaces > 0) {
+        // The live count can be zero on a frame while the still has his face in it. The
+        // missing-face sentence belongs to the still's own check and nowhere else, so it can
+        // never share a line with a light verdict.
+        if (this.shotFaceInStill && this.shotFaces > 0) {
             sb.append(com.instinct.videorecorder.Lang.tr("Faces ")).append(this.shotFaces).append(". ");
-        } else {
-            sb.append(com.instinct.videorecorder.Lang.tr("No face in the photo. "));
         }
         if (problems.length() > 0) {
             sb.append(problems);

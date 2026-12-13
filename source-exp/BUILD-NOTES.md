@@ -379,3 +379,22 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   mapping was used.
 - Contradiction guard: if the still reads dark on his face but the live frame read his face as bright
   at that moment, no lighting verdict is given at all and the report says the two disagreed.
+
+## 8.11-mlkit (versionCode 75) - the three faults from his 8.9 report, closed
+
+- The large still is the full 4:3 frame. The size rule inside chooseHighResSize aims at the shape of
+  the analysis frame (640x480, 4:3), so from his own list 4128x3096 4128x2322 4128x1908 3088x3088 the
+  one picked is 4128x3096, not a wider crop. Checked by running the real method against that exact
+  list: it returns 4128x3096. With no high-res list offered it returns null and the ordinary capture
+  is used, so nothing can be left without a photo.
+- The rebuild window is longer: a shot that lands while the session is being rebuilt now waits up to
+  ten tries at 350 ms (three and a half seconds) instead of four (1.4 s). A 12 megapixel write plus a
+  session rebuild on this phone can take seconds, and the short window was still able to give up.
+- "No face in the photo" and "The photo is too dark" can no longer appear in the same result text at
+  all. The on-screen result used to prepend "No face in the photo" whenever the live frame had no
+  face, even when the still itself had one and the light had been measured on it. That sentence now
+  belongs only to the still's own check, and the check's branches are exclusive.
+- Verified by running the real decision chain against his numbers: a well lit still with a face light
+  of 138 gives no problem line at all, a genuinely dark still still says too dark, a still with no
+  face gives only the no-face sentence, and a still that reads dark while the live frame read 138
+  gives no light verdict.
