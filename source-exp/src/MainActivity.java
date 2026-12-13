@@ -180,6 +180,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     // app plays exactly what it played before this build.
     private int earphoneTypeCode = -1;
     private java.lang.String jpegSizeList = "";
+    private java.lang.String highResList = "";
+    private java.lang.String sizeChoiceWhy = "";
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
@@ -1817,7 +1819,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
         sb.append("Centre now: ").append(this.centredNow ? "inside the band" : "outside the band").append(", across ").append(pct(this.curDx)).append(", down ").append(pct(this.curDy)).append(", entries ").append(this.centredEntries).append(", tone ").append(this.centredTones).append(", off blips ").append(this.offCueBlips).append(", dark warning ").append(this.darkState ? "on" : "off").append("\n");
         sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
-        sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append(", chosen ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append("\n");
+        sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append("\n");
+        sb.append("High resolution JPEG sizes: ").append(this.highResList.length() > 0 ? this.highResList : "not read yet").append("\n");
+        sb.append("Still chosen: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
         sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
@@ -2789,6 +2793,21 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     }
                     this.jpegSizeList = list.toString().trim();
                     logEvent("JPEG sizes the camera offers: " + this.jpegSizeList);
+                    try {
+                        android.util.Size[] high = streamMap.getHighResolutionOutputSizes(256);
+                        if (high == null || high.length == 0) {
+                            this.highResList = "none offered";
+                        } else {
+                            java.lang.StringBuilder hl = new java.lang.StringBuilder();
+                            for (int hi = 0; hi < high.length; hi++) {
+                                hl.append(high[hi].getWidth()).append("x").append(high[hi].getHeight()).append(" ");
+                            }
+                            this.highResList = hl.toString().trim();
+                        }
+                    } catch (java.lang.Throwable thHigh) {
+                        this.highResList = "could not be read";
+                    }
+                    logEvent("high resolution JPEG sizes: " + this.highResList);
                 } catch (java.lang.Throwable th) {
                     this.jpegSizeList = "could not be read";
                 }
@@ -3083,10 +3102,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
             }
         }
-        if (bestSame != null) {
+        // He asked for the biggest photo his camera can take. Shape matters because the face box
+        // has to land on his face, but not at the price of most of the pixels: a 4:3 size is used
+        // only when it is at least six tenths of the biggest one, otherwise the biggest of any
+        // shape wins and the box is mapped by aspect instead.
+        long samePixels = bestSame == null ? 0L : ((long) bestSame.getWidth()) * ((long) bestSame.getHeight());
+        if (bestSame != null && samePixels * 10L >= bestAnyPixels * 6L) {
+            this.sizeChoiceWhy = "largest 4:3 " + bestSame.getWidth() + "x" + bestSame.getHeight() + " kept, it is at least six tenths of the biggest of any shape " + (bestAny == null ? "none" : bestAny.getWidth() + "x" + bestAny.getHeight());
             return bestSame;
         }
-        return bestAny != null ? bestAny : sizes[0];
+        if (bestAny != null) {
+            this.sizeChoiceWhy = "biggest of any shape " + bestAny.getWidth() + "x" + bestAny.getHeight() + " chosen over the largest 4:3 " + (bestSame == null ? "none offered" : bestSame.getWidth() + "x" + bestSame.getHeight()) + ", the face box is mapped by aspect instead";
+            return bestAny;
+        }
+        return sizes[0];
     }
 
     private void shrinkPhotoSize() {
@@ -3362,10 +3391,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             double darkFrac = ((double) dark) / px.length;
             double brightFrac = ((double) bright) / px.length;
 
-            int x0 = (int) (this.shotBoxX * bw);
-            int x1 = (int) ((this.shotBoxX + this.shotBoxW) * bw);
-            int y0 = (int) (this.shotBoxY * bh);
-            int y1 = (int) ((this.shotBoxY + this.shotBoxH) * bh);
+            // Map his face from the frame the guidance judged onto the still. When the two have the
+            // same shape it is a plain fraction. When the still is wider, it covers the same width
+            // and only the middle band of the height, so the vertical mapping is scaled and
+            // centred; that is what makes the light numbers land on his face.
+            double boxX = this.shotBoxX;
+            double boxY = this.shotBoxY;
+            double boxW = this.shotBoxW;
+            double boxH = this.shotBoxH;
+            double stillAspect = ((double) bw) / ((double) bh);
+            double frameAspect = (this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : stillAspect;
+            if (frameAspect > 0.0d && java.lang.Math.abs(stillAspect - frameAspect) > 0.01d * frameAspect) {
+                double visibleHeight = frameAspect / stillAspect;
+                if (visibleHeight > 1.0d) {
+                    visibleHeight = 1.0d;
+                }
+                double top = (1.0d - visibleHeight) / 2.0d;
+                boxY = (boxY - top) / visibleHeight;
+                boxH = boxH / visibleHeight;
+            }
+            int x0 = (int) (boxX * bw);
+            int x1 = (int) ((boxX + boxW) * bw);
+            int y0 = (int) (boxY * bh);
+            int y1 = (int) ((boxY + boxH) * bh);
             x0 = java.lang.Math.max(1, java.lang.Math.min(bw - 2, x0));
             x1 = java.lang.Math.max(x0 + 1, java.lang.Math.min(bw - 1, x1));
             y0 = java.lang.Math.max(1, java.lang.Math.min(bh - 2, y0));

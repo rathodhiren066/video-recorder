@@ -329,3 +329,15 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   below it, with the note's own second harmonic keeping it audible on a small speaker, and 110 ms
   long instead of 80 so the pitch, not the click, is what he hears. Same 900 ms spacing.
 - Everything else is 8.6.
+
+## 8.8-mlkit (versionCode 72) - the biggest photo, with the face mapped honestly
+
+- His camera's plain JPEG list tops out at 2336x1080 (2.5 MP) and the largest 4:3 in it is
+  1440x1080 (1.6 MP). The 4:3 preference was therefore costing him pixels.
+- New rule: the largest 4:3 is kept only when it is at least six tenths of the biggest of any shape;
+  otherwise the biggest of any shape is used and the face box is mapped by aspect instead of by
+  fraction - when the still is wider it covers the same width and only the middle band of the
+  height, so the vertical mapping is scaled and centred. That is what keeps the light numbers on
+  his face on a 2.16 to 1 still.
+- The report now prints three things plainly: every JPEG size the camera offers, every high
+  resolution JPEG size it offers (getHighResolutionOutputSizes), and which still was chosen and why.
