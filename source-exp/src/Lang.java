@@ -439,9 +439,9 @@ public final class Lang {
         p("The camera needs permission. Allow camera and microphone, then try again.",
           "कैमरा की अनुमति चाहिए। कैमरा और माइक्रोफ़ोन की अनुमति दें, फिर दोबारा कोशिश करें।",
           "કૅમેરાની પરવાનગી જોઈએ. કૅમેરો અને માઇક્રોફોનની પરવાનગી આપો, પછી ફરી પ્રયત્ન કરો.");
-        p("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone.",
-          "कैमरा या माइक्रोफ़ोन की अनुमति बंद है। Android सेटिंग खोलें, ऐप्स, Video Recorder, अनुमतियाँ, और कैमरा तथा माइक्रोफ़ोन चालू करें।",
-          "કૅમેરો કે માઇક્રોફોનની પરવાનગી બંધ છે. Android સેટિંગ્સ ખોલો, એપ્સ, Video Recorder, પરવાનગીઓ, અને કૅમેરો તથા માઇક્રોફોન ચાલુ કરો.");
+        p("Camera or microphone permission is blocked. Open Android settings, apps, Accessible Video Recorder, permissions, and allow camera and microphone.",
+          "कैमरा या माइक्रोफ़ोन की अनुमति बंद है। Android सेटिंग खोलें, ऐप्स, Accessible Video Recorder, अनुमतियाँ, और कैमरा तथा माइक्रोफ़ोन चालू करें।",
+          "કૅમેરો કે માઇક્રોફોનની પરવાનગી બંધ છે. Android સેટિંગ્સ ખોલો, એપ્સ, Accessible Video Recorder, પરવાનગીઓ, અને કૅમેરો તથા માઇક્રોફોન ચાલુ કરો.");
         p("The camera could not start. Double tap Switch camera to try again.",
           "कैमरा शुरू नहीं हो सका। दोबारा कोशिश के लिए कैमरा बदलने वाला बटन डबल टैप करें।",
           "કૅમેરો શરૂ ન થઈ શક્યો. ફરી પ્રયત્ન માટે કૅમેરો બદલવાનું બટન ડબલ ટૅપ કરો.");

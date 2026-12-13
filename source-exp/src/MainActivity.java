@@ -2659,7 +2659,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (hasPermissions()) {
                 openCamera();
             } else {
-                say(com.instinct.videorecorder.Lang.tr("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone."));
+                say(com.instinct.videorecorder.Lang.tr("Camera or microphone permission is blocked. Open Android settings, apps, Accessible Video Recorder, permissions, and allow camera and microphone."));
             }
         }
     }

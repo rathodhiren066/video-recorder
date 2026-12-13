@@ -424,3 +424,16 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   come alive on a future phone, it will not now.
 - ML Kit stays bundled and offline, with all 14 model files. No INTERNET permission, no change to
   the signing key.
+
+## 8.12 (versionCode 77) - the name he reads
+
+- The launcher name is "Accessible Video Recorder", set once in the manifest's application label. The
+  activity has no label of its own, so the home screen, the app switcher and Settings all show that
+  one name; there is no second string that could disagree.
+- The permission line that sends him into Settings used to say "apps, Video Recorder"; it now names
+  "Accessible Video Recorder" in English, Hindi and Gujarati, so it cannot point him at a name that
+  no longer exists.
+- Package id unchanged: com.instinct.videorecorder, so it installs over the current app with no
+  uninstall and no lost data. versionCode 77, versionName 8.12, shown in the report's "App:" line.
+- Nothing else changed: same code, same guidance, same thresholds, same photo path, same signing key.
+  The videos still land in Movies/Video Recorder, which is a folder name, not the app name.
