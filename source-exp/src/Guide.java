@@ -24,7 +24,7 @@ public final class Guide {
     public static final double TARGET_Y = 0.45;
     public static final double DEAD_Y = 0.02;
     /** Beyond this the drift counts as large, not slight. */
-    private static final double STRONG_X = 0.14;
+    public static final double STRONG_X = 0.14;
     private static final double STRONG_Y = 0.14;
     /** Face width: too far, good, too near. */
     private static final double NEAR_W = 0.60;

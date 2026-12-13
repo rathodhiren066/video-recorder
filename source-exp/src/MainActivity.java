@@ -167,6 +167,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int centredAnnounced;
     private int centredTones;
     private android.media.AudioTrack offTrack;
+    // The earphone-only stereo blip. The mono tracks above are untouched: without earphones the
+    // app plays exactly what it played before this build.
+    private android.media.AudioTrack offTrackStereo;
+    private volatile boolean stereoBroken;
+    private int stereoFailures;
+    private float lastPan;
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
@@ -997,7 +1003,72 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     };
 
+    /**
+     * How far to the side the move tone belongs, -1 hard left to +1 hard right.
+     *
+     * The sign matches the words exactly: it is derived from the same dx the guidance uses, so the
+     * ear that gets the tone is the ear he should move towards. At the centre it is 0, equal in
+     * both ears.
+     */
+    private float currentPan() {
+        double dx = this.curDx;
+        double span = com.instinct.videorecorder.Guide.STRONG_X;
+        if (span <= 0.0d) {
+            span = 0.14d;
+        }
+        double pan = -dx / span;
+        if (pan > 1.0d) {
+            pan = 1.0d;
+        } else if (pan < -1.0d) {
+            pan = -1.0d;
+        }
+        return (float) pan;
+    }
+
     private void playOffBlip() {
+        // Earphones only. Any failure here falls straight through to the mono blip below, so a
+        // panning fault can never take the tone away.
+        if (!this.stereoBroken && headphonesOn()) {
+            try {
+                if (this.offTrackStereo == null) {
+                    int sampleRate = 44100;
+                    short[] mono = com.instinct.videorecorder.Chime.offCentre(sampleRate);
+                    short[] stereo = new short[mono.length * 2];
+                    for (int i = 0; i < mono.length; i++) {
+                        stereo[i * 2] = mono[i];
+                        stereo[(i * 2) + 1] = mono[i];
+                    }
+                    this.offTrackStereo = new android.media.AudioTrack.Builder()
+                            .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                            .setAudioFormat(new android.media.AudioFormat.Builder()
+                                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                    .setSampleRate(sampleRate)
+                                    .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_STEREO).build())
+                            .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                            .setBufferSizeInBytes(stereo.length * 2)
+                            .build();
+                    this.offTrackStereo.write(stereo, 0, stereo.length);
+                }
+                float pan = currentPan();
+                this.lastPan = pan;
+                double angle = (pan + 1.0d) * java.lang.Math.PI / 4.0d;
+                float gainLeft = (float) java.lang.Math.cos(angle);
+                float gainRight = (float) java.lang.Math.sin(angle);
+                this.offTrackStereo.stop();
+                this.offTrackStereo.reloadStaticData();
+                this.offTrackStereo.setStereoVolume(gainLeft, gainRight);
+                this.offTrackStereo.play();
+                this.offCueBlips++;
+                return;
+            } catch (java.lang.Throwable thStereo) {
+                this.stereoBroken = true;
+                this.stereoFailures++;
+                android.util.Log.w(TAG, "stereo pan failed, falling back to the mono tone", thStereo);
+                logEvent("stereo pan failed, using the mono tone: " + thStereo);
+            }
+        }
         try {
             if (this.offTrack == null) {
                 int sampleRate = 44100;
@@ -1028,7 +1099,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /** Frees the three tone tracks. Called once, on destroy, so nothing is left holding the mixer. */
     private void releaseToneTracks() {
-        android.media.AudioTrack[] tracks = new android.media.AudioTrack[]{this.beepTrack, this.chimeTrack, this.offTrack};
+        android.media.AudioTrack[] tracks = new android.media.AudioTrack[]{this.beepTrack, this.chimeTrack, this.offTrack, this.offTrackStereo};
         for (android.media.AudioTrack track : tracks) {
             if (track == null) {
                 continue;
@@ -1045,6 +1116,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.beepTrack = null;
         this.chimeTrack = null;
         this.offTrack = null;
+        this.offTrackStereo = null;
         this.beepOn = false;
         this.offCueOn = false;
     }
@@ -1914,6 +1986,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append("Camera report button: last press ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append(", guidance speech held for 22 seconds after it so nothing can cut it\n");
         sb.append("Last take frames: ").append(this.lastTakeFrames == null ? "no take yet" : this.lastTakeFrames).append("\n");
+        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo panning ").append(this.stereoBroken ? "off after a failure, mono in use" : (headphonesOn() ? "on" : "idle, no earphones so the speaker path is unchanged")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(" (-1 left, +1 right, 0 both ears), stereo failures ").append(this.stereoFailures).append("\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees, " + (this.tiltState == 1 ? "warning given" : "level enough") : "no sensor reading").append("\n");
         sb.append("Loud mode: ").append(this.loudMode ? "on, media volume held at maximum while the app is open" : "off").append("\n");
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");

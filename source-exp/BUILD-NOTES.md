@@ -232,3 +232,17 @@ Naming
 
 Not in this build: the earphone stereo pan of the tone. It touches the one thing he depends on most
 to hear "centred", and it gets its own build rather than riding along with twelve other changes.
+
+## 8.1-mlkit (versionCode 65) - the move tone pans to the ear he should move towards
+
+- Earphones only. Without earphones nothing changed: the mono off-centre blip, the mono centred
+  tone and the mono chime are the same tracks, the same buffers and the same calls as 8.0.
+- With earphones, the off-centre blip plays on a stereo track. The pan comes from the same dx the
+  guidance uses, sign and all, so the ear that hears the blip is the ear he should move towards,
+  and it is fully panned at 0.14 of the frame width and proportional below that. At the centre the
+  pan is 0, equal in both ears, and the off blip stops anyway because the steady centred tone takes
+  over.
+- Any failure in the stereo path sets stereoBroken and falls through to the mono blip in the same
+  call, so a panning fault cannot take the tone away. The report prints whether stereo is on, the
+  last pan value and the number of stereo failures.
+- Guide.STRONG_X became public so the pan and the words cannot drift apart.
