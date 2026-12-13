@@ -398,3 +398,20 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   of 138 gives no problem line at all, a genuinely dark still still says too dark, a still with no
   face gives only the no-face sentence, and a still that reads dark while the live frame read 138
   gives no light verdict.
+
+## 8.11-small (versionCode 76) - the same build, small enough to send as a file
+
+- Nothing about guidance, thresholds, the photo path or the controls changed. The only thing that
+  changed is what is packed into the APK: 28.4 MB down to 13.3 MB.
+- MediaPipe is gone: libmediapipe_tasks_vision_jni.so for both ABIs (22.5 MB unpacked), the
+  face_landmarker, selfie_segmenter and blaze_face model files, and the tasks-core and tasks-vision
+  jars. His own report showed MediaPipe at zero frames for a whole session, so on his phone every
+  frame was already judged by ML Kit and the Haar detector. MpFace, MpFaceMesh and MpSeg are kept as
+  small classes with the same shape that report "not in this build", so the report says what is
+  happening instead of crashing, and every call takes the same branch it took on his phone.
+- Cost, stated plainly: the MediaPipe head-turn, chin-ratio and distance readings, and the "light is
+  behind you" hint from the segmenter, are gone for good rather than dormant. They never produced a
+  reading on his phone in the 8.9 report, so nothing he has heard changes. If one of them had ever
+  come alive on a future phone, it will not now.
+- ML Kit stays bundled and offline, with all 14 model files. No INTERNET permission, no change to
+  the signing key.
