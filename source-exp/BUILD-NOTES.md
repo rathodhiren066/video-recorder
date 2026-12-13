@@ -145,3 +145,25 @@ deliberately not taken: he wants it running continuously, and it is his call, no
 4. Both builds since 5.5 were made with a toolchain rebuilt from scratch on 13 Dec: JDK 17,
    build-tools 34, platform 35, and the sixteen libraries at the versions `source/BUILD.md` pins.
    Nothing in that rebuild is special-cased; the notes above are enough to do it again.
+
+## 7.0-mlkit (versionCode 62) - photo mode
+
+- One mode switch beside the camera switch: label names the mode it will enter, video is the
+  default on every open. Photo mode hides start/pause/stop and shows Auto photo, Take a photo,
+  Save photo to phone, Share photo, Delete the last photo.
+- Still capture runs on its own JPEG ImageReader at the largest JPEG size the camera reports.
+  The preview and the detector keep their small stream, so guidance and tones do not stop.
+  If the phone refuses that stream combination the session ladder retries with a still size
+  under 1920 px and the diagnostic report says which size was used.
+- Auto: one photo each time the face arrives in the centre, taken from the same cue that starts
+  the centred tone. Nothing while he stays centred, nothing while he is outside, one more when
+  he comes back. A 1.2 s floor is the boundary guard. If he switches into photo mode while
+  already centred, one photo is taken 0.9 s later.
+- Photos stay in the app's own Pictures folder until he presses Save photo to phone. Nothing
+  reaches the gallery by itself. Share photo hands the unsaved file to the share sheet through
+  ShareProvider (token URIs, no path traversal). Share the last recording does the same for the
+  finished video, so a share no longer needs a gallery copy first.
+- No eye-state check anywhere, by his instruction: for many blind people the eyes do not open
+  or blink in the ordinary way, so an eye-open gate would stop the photo being taken at all.
+- Detector configuration unchanged from 6.9 (ML Kit FAST, no landmarks, no contours, no
+  classification, min face size 0.08) so the cadence he has now is not put at risk unmeasured.
