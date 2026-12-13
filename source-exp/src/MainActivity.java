@@ -198,6 +198,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile boolean flashAvailable;
     private android.widget.CheckBox flashBox;
     private volatile int flashFires;
+    // Light while recording: the torch held on for the whole take on the back camera, and the
+    // screen held white on the front camera, which has no LED.
+    private volatile boolean videoLight;
+    private android.widget.CheckBox videoLightBox;
+    private volatile boolean torchHeld;
+    private volatile int torchRefusals;
+    private android.view.View screenLight;
+    private volatile int screenLightUses;
+    private float savedBrightness = -1.0f;
     // Every way a shot can be lost, counted by stage, so his report names the stage instead of
     // only a number. A stage that was retried and then worked is not a lost photo.
     private volatile int failCapture, failLargeSave, failOrdSave, failWrite, failLargeSession, failLargeTimeout, failNotReady;
@@ -1154,6 +1163,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         holder.addCallback(this);
         android.widget.FrameLayout frameLayout = new android.widget.FrameLayout(this);
         frameLayout.addView(this.preview, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // The screen itself is the front camera's light: a white sheet over the preview at full
+        // brightness, shown only while it is wanted.
+        android.view.View white = new android.view.View(this);
+        white.setBackgroundColor(-1);
+        white.setVisibility(android.view.View.GONE);
+        this.screenLight = white;
+        frameLayout.addView(white, new android.widget.FrameLayout.LayoutParams(-1, -1));
         this.root.addView(frameLayout, new android.widget.LinearLayout.LayoutParams(-1, 0, 0.7f));
         this.preview.setImportantForAccessibility(2);
         android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
@@ -1376,6 +1392,36 @@ public class MainActivity extends android.app.Activity implements android.view.S
         });
         this.updateFlashLabel();
         this.settingsPanel.addView(flashCheck);
+        // The light while recording: torch on the back camera, white screen on the front one.
+        android.widget.CheckBox videoLightCheck = new android.widget.CheckBox(this);
+        this.videoLightBox = videoLightCheck;
+        trLabel(videoLightCheck, "Keep a light on while recording");
+        this.videoLight = this.prefs.getBoolean("video_light", false);
+        videoLightCheck.setChecked(this.videoLight);
+        videoLightCheck.setTextColor(-1);
+        videoLightCheck.setTextSize(18.0f);
+        videoLightCheck.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {
+            @Override // android.view.View.OnFocusChangeListener
+            public void onFocusChange(android.view.View view, boolean hasFocus) {
+                if (hasFocus) {
+                    com.instinct.videorecorder.MainActivity.this.updateVideoLightLabel();
+                }
+            }
+        });
+        videoLightCheck.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.videoLight = com.instinct.videorecorder.MainActivity.this.videoLightBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("video_light", com.instinct.videorecorder.MainActivity.this.videoLight).commit();
+                com.instinct.videorecorder.MainActivity.this.updateVideoLightLabel();
+                com.instinct.videorecorder.MainActivity.this.applyVideoLight();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.videoLight
+                        ? "Light while recording on. The back camera keeps its light on, the front camera turns the screen white."
+                        : "Light while recording off."));
+            }
+        });
+        this.updateVideoLightLabel();
+        this.settingsPanel.addView(videoLightCheck);
         // The old "Swap left and right" checkbox is gone: it was impossible to explain to a blind
         // user, and getting it wrong flips every left and right instruction. The app now always
         // mirrors the front camera, which is the setting that was correct on his phone.
@@ -1887,6 +1933,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
         sb.append("Flashlight: ").append(!this.flashAvailable ? "this camera has no flash" : (this.flashAuto ? "auto, fires when the light is under 80" : "off"))
                 .append(", fires so far ").append(this.flashFires).append(", camera in use ").append(this.facing == 1 ? "front" : "back").append("\n");
+        sb.append("Light while recording: ").append(this.videoLight ? "on" : "off")
+                .append(", torch held now ").append(this.torchHeld ? "yes" : "no")
+                .append(", torch refused ").append(this.torchRefusals).append(" times")
+                .append(", screen light used ").append(this.screenLightUses).append(" times")
+                .append(", camera in use ").append(this.facing == 1 ? "front, no LED" : "back").append("\n");
         sb.append("Photo failures: ").append(this.photosFailed).append(" lost of ").append(this.photosTaken + this.photosFailed)
                 .append(" attempts, by stage - capture request ").append(this.failCapture)
                 .append(", large still save ").append(this.failLargeSave)
@@ -3307,6 +3358,100 @@ public class MainActivity extends android.app.Activity implements android.view.S
         takePhoto(false);
     }
 
+    /** Turns the torch on or off through the running session's repeating request. */
+    private void setTorchOn(boolean want) {
+        if (this.session == null || this.cameraDevice == null) {
+            return;
+        }
+        try {
+            android.hardware.camera2.CaptureRequest.Builder b = this.cameraDevice.createCaptureRequest(3);
+            if (this.holder != null) {
+                b.addTarget(this.holder.getSurface());
+            }
+            if (this.reader != null) {
+                b.addTarget(this.reader.getSurface());
+            }
+            if (this.recorderSurface != null) {
+                b.addTarget(this.recorderSurface);
+            }
+            b.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, java.lang.Integer.valueOf(3));
+            b.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, java.lang.Integer.valueOf(1));
+            b.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(want
+                    ? android.hardware.camera2.CaptureRequest.FLASH_MODE_TORCH
+                    : android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+            this.session.setRepeatingRequest(b.build(), null, bgHandler());
+            this.torchHeld = want;
+            logEvent(want ? "torch held on for the recording" : "torch released");
+        } catch (java.lang.Throwable th) {
+            this.torchHeld = false;
+            if (want) {
+                this.torchRefusals++;
+                logEvent("the camera refused the torch while recording: " + th);
+                say(com.instinct.videorecorder.Lang.tr("The camera would not keep the light on while recording."));
+            }
+        }
+    }
+
+    /** The front camera has no LED, so the screen itself is the light. */
+    private void setScreenLight(boolean on) {
+        try {
+            if (on) {
+                android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+                this.savedBrightness = lp.screenBrightness;
+                lp.screenBrightness = 1.0f;
+                getWindow().setAttributes(lp);
+                if (this.screenLight != null) {
+                    this.screenLight.setVisibility(android.view.View.VISIBLE);
+                }
+                this.screenLightUses++;
+                logEvent("screen light on");
+            } else {
+                if (this.screenLight != null) {
+                    this.screenLight.setVisibility(android.view.View.GONE);
+                }
+                android.view.WindowManager.LayoutParams lp2 = getWindow().getAttributes();
+                lp2.screenBrightness = this.savedBrightness;
+                getWindow().setAttributes(lp2);
+                logEvent("screen light off");
+            }
+        } catch (java.lang.Throwable th) {
+            logEvent("screen light failed: " + th);
+        }
+    }
+
+    /** Called on every change of the light switch and on start and stop of a recording. */
+    private void applyVideoLight() {
+        if (!this.recording) {
+            if (this.torchHeld) {
+                setTorchOn(false);
+            }
+            setScreenLight(false);
+            return;
+        }
+        if (this.videoLight && this.facing == 0 && this.flashAvailable) {
+            setTorchOn(true);
+        } else {
+            setTorchOn(false);
+        }
+        if (this.videoLight && this.facing == 1) {
+            setScreenLight(true);
+        } else {
+            setScreenLight(false);
+        }
+    }
+
+    /** The recording light switch reads its own state out on focus. */
+    private void updateVideoLightLabel() {
+        if (this.videoLightBox == null) {
+            return;
+        }
+        java.lang.String state = this.videoLight
+                ? (this.facing == 1 ? "Keep a light on while recording: on. On the front camera the screen turns white."
+                                    : "Keep a light on while recording: on. The back camera light stays lit.")
+                : "Keep a light on while recording: off.";
+        this.videoLightBox.setContentDescription(com.instinct.videorecorder.Lang.tr(state));
+    }
+
     /**
      * Whether this still should fire the flash.
      *
@@ -3457,10 +3602,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 }
             } catch (java.lang.Throwable thFlash) {
             }
+            final boolean screenShot = this.facing == 1 && shouldFlash();
+            if (screenShot) {
+                setScreenLight(true);
+            }
             this.session.capture(builder.build(), null, bgHandler());
             // The click goes at the instant the capture is handed to the camera, not when the
             // file lands, so what he hears is the shot itself.
             playShutter();
+            if (screenShot) {
+                this.ui.postDelayed(new java.lang.Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        if (!com.instinct.videorecorder.MainActivity.this.recording) {
+                            com.instinct.videorecorder.MainActivity.this.setScreenLight(false);
+                        }
+                    }
+                }, 1200L);
+            }
         } catch (java.lang.Throwable th4) {
             android.util.Log.w(TAG, "still capture failed", th4);
             this.photoBusy = false;
@@ -5353,6 +5512,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingRecordStart = false;
             this.recording = true;
             this.recStartedAt = android.os.SystemClock.uptimeMillis();
+            applyVideoLight();
             this.paused = false;
             runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
                 @Override // java.lang.Runnable
@@ -5420,6 +5580,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         safeReleaseRecorder();
         logEvent("recorder stopped");
         this.recording = false;
+        applyVideoLight();
         this.recStartedAt = 0;
         this.paused = false;
         this.recorderSurface = null;

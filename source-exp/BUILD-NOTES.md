@@ -474,3 +474,24 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   chooseHighResSize, the same guidance, the same no-face coaching and the same controls. His 8.12
   report already showed it writing 4080x3060 through the large still.
 - Per-stage photo failure counters and the single silent retry from 8.13 are in this build too.
+
+## 8.15 (versionCode 80) - light during recording, back and front
+
+- New switch in Settings, directly after the photo flashlight: "Keep a light on while recording",
+  default off. TalkBack-reachable, one label, and it reads its own state on focus ("on. The back
+  camera light stays lit" / "on. On the front camera the screen turns white" / "off") as well as
+  speaking on change. The choice is remembered.
+- Back camera: the torch is set as FLASH_MODE_TORCH on the running session's repeating request when
+  the recording starts, and set back to OFF the moment it stops. If the camera refuses, the refusal is
+  counted, the report says so, and he hears "The camera would not keep the light on while recording."
+  rather than being left with a switch that silently does nothing.
+- Front camera: it has no LED, so the screen itself is the light. A white sheet over the preview plus
+  screen brightness at maximum, shown for the whole recording when the switch is on, and for about a
+  second around a still when the photo flashlight is on auto and the light is low. Brightness is put
+  back exactly as it was when the light goes off.
+- The report's ANSWERS FIRST block gains a "Light while recording:" line: on or off, whether the torch
+  is held now, how many times the torch was refused, how many times the screen light was used, and
+  which camera is in use.
+- Everything else is 8.14 unchanged: guidance wording, tones, thresholds, the photo flashlight switch
+  defaulting to auto, the per-stage photo failure counters, the launcher name, the package id and the
+  signing key.
