@@ -122,6 +122,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int tiltState;
     private android.hardware.SensorManager sensorManager;
     private android.widget.Button btnNamePhoto;
+    private android.widget.TextView shotResultView;
+    private volatile java.lang.String lastShotText = "";
     private android.widget.CheckBox loudBox;
     private long recTotalMs;
     private long recFaceMs;
@@ -1216,6 +1218,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.elapsedView.setVisibility(8);
         linearLayout2.addView(this.elapsedView);
         linearLayout2.addView(this.recordPanel);
+        // The result of the last photo, as real text he can swipe to and read whenever he likes.
+        // It never announces itself: the app's voice says it once at the click, this is the copy
+        // he can go back to. Double tapping it speaks it again in the app's own voice.
+        android.widget.TextView resultView = new android.widget.TextView(this);
+        this.shotResultView = resultView;
+        resultView.setTextSize(18.0f);
+        resultView.setTextColor(-1);
+        resultView.setPadding(0, dp(8), 0, dp(8));
+        resultView.setFocusable(true);
+        resultView.setFocusableInTouchMode(false);
+        resultView.setImportantForAccessibility(1);
+        resultView.setClickable(true);
+        try {
+            resultView.setAccessibilityLiveRegion(0);
+        } catch (java.lang.Throwable th) {
+        }
+        resultView.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                if (com.instinct.videorecorder.MainActivity.this.lastShotText.length() > 0) {
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.lastShotText);
+                }
+            }
+        });
+        android.view.ViewGroup resultParent = (android.view.ViewGroup) this.recordPanel.getParent();
+        if (resultParent != null) {
+            resultParent.addView(resultView, resultParent.indexOfChild(this.recordPanel), new android.widget.LinearLayout.LayoutParams(-1, -2));
+        }
+        showShotResult(com.instinct.videorecorder.Lang.tr("Photo result. No photo yet."));
         android.widget.LinearLayout linearLayout4 = new android.widget.LinearLayout(this);
         this.settingsPanel = linearLayout4;
         linearLayout4.setOrientation(1);
@@ -2009,6 +2040,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append("Camera report button: last press ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append(", guidance speech held for 22 seconds after it so nothing can cut it\n");
         sb.append("Last take frames: ").append(this.lastTakeFrames == null ? "no take yet" : this.lastTakeFrames).append("\n");
+        sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
         sb.append("Guidance voice: the app's own engine only; accessibility announcements are used only while the engine is not ready. TalkBack is off the guidance line and still reads every button\n");
         sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on, the app holds its own guidance while his fingers are on the screen" : "off").append("\n");
         sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo panning ").append(this.stereoBroken ? "off after a failure, mono in use" : (headphonesOn() ? "on" : "idle, no earphones so the speaker path is unchanged")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(" (-1 left, +1 right, 0 both ears), stereo failures ").append(this.stereoFailures).append("\n");
@@ -3221,7 +3253,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.photosTaken++;
         this.photoBusy = false;
         // The click has already said it happened. The voice only ever speaks a problem.
-        say(com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : ""));
+        final java.lang.String spoken = com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : "");
+        say(spoken);
+        final java.lang.String onScreen = shotResultText(problems);
+        this.lastShotText = onScreen;
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                showShotResult(onScreen);
+            }
+        });
         logEvent("photo kept in the app " + file.getAbsolutePath() + " " + width + "x" + height + " " + data.length + " bytes");
     }
 
@@ -3386,6 +3427,45 @@ public class MainActivity extends android.app.Activity implements android.view.S
             android.util.Log.w(TAG, "photo check failed", th);
             this.photoNumbers = "check failed: " + th;
             return "";
+        }
+    }
+
+    /** Everything the app said at the click, plus where he was, as one readable block. */
+    private java.lang.String shotResultText(java.lang.String problems) {
+        java.lang.StringBuilder sb = new java.lang.StringBuilder();
+        sb.append(com.instinct.videorecorder.Lang.tr("Photo result. "));
+        if (java.lang.Math.abs(this.lastShotDx) < 0.01d) {
+            sb.append(com.instinct.videorecorder.Lang.tr("Face in the centre. "));
+        } else {
+            sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(pct(java.lang.Math.abs(this.lastShotDx)))
+              .append(com.instinct.videorecorder.Lang.tr(this.lastShotDx > 0.0d ? " right of centre. " : " left of centre. "));
+        }
+        if (java.lang.Math.abs(this.lastShotDy) >= 0.01d) {
+            sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(pct(java.lang.Math.abs(this.lastShotDy)))
+              .append(com.instinct.videorecorder.Lang.tr(this.lastShotDy > 0.0d ? " below the middle. " : " above the middle. "));
+        }
+        if (this.shotDistCm > 0.0d) {
+            sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
+        }
+        sb.append(com.instinct.videorecorder.Lang.tr("Faces ")).append(this.shotFaces).append(". ");
+        if (problems.length() > 0) {
+            sb.append(problems);
+        } else {
+            sb.append(com.instinct.videorecorder.Lang.tr("No problem found."));
+        }
+        return sb.toString();
+    }
+
+    /** Puts the text on screen without announcing it: it is read when he goes to it. */
+    private void showShotResult(java.lang.String text) {
+        try {
+            if (this.shotResultView == null) {
+                return;
+            }
+            this.shotResultView.setText(text);
+            this.shotResultView.setContentDescription(text);
+            this.shotResultView.setVisibility(0);
+        } catch (java.lang.Throwable th) {
         }
     }
 

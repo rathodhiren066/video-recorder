@@ -265,3 +265,16 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   frames. A manual shot (button) also goes quiet; it clears on the next centred arrival.
 - Faster: the state debounce went from 150 ms to 60 ms and the status sentence from 2 s to 500 ms
   after the last guidance change. Instant on a real change, still nothing repeated.
+
+## 8.3-mlkit (versionCode 67) - the post-shot result stays on screen as readable text
+
+- A focusable text block sits just above the buttons, directly after the status line in the reading
+  order, so TalkBack reaches it right after the camera preview rather than at the bottom.
+- It carries everything the app said at the click and where he was: "Photo result. Face 2.1% right
+  of centre. Head 1.4% below the middle. Face distance 47 centimetres. Faces 1. <problem line or
+  No problem found.>". Written to the view and to its content description.
+- It never announces itself. No live region, no announcement call: the app's voice speaks once at
+  the click, the text is silent until he goes to it, and he can read it as often as he likes.
+- Double tapping it re-speaks the same line in the app's own voice.
+- Before any photo it reads "Photo result. No photo yet."
+- The report prints the same text under "Photo result on screen:".
