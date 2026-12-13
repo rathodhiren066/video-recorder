@@ -197,6 +197,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int lastBoxPxW = 0;
     private int lastBoxPxH = 0;
     private long lastBoxAt = 0;
+    private byte[] frameBufA;
+    private byte[] frameBufB;
+    private boolean frameBufFlip;
     private long lastRotLockAt = 0;
     private boolean frameStallWarned = false;
     private long lastFrameRecoveryAt = 0;
@@ -2395,7 +2398,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastDetectAt = uptimeMillis2;
         this.detectBusy = true;
         final int i4 = this.previewRotation;
-        final byte[] bArr2 = (byte[]) bArr.clone();
+        final byte[] bArr2 = spareFrame(bArr);
         try {
             this.detectPool.execute(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.24
             @Override // java.lang.Runnable
@@ -2411,6 +2414,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th) {
             this.detectBusy = false;
         }
+    }
+
+    /**
+     * The frame to analyse, in a buffer that is reused instead of allocated.
+     *
+     * The camera hands over one full frame per callback and the analysis runs on another thread,
+     * so the bytes have to be taken out of the callback's own array before it returns. That copy
+     * used to be a fresh array every frame, about 1.4 MB at 720p and eleven megabytes a second,
+     * which is most of the 2.9 GB one session allocated and the reason for 113 collections. Two
+     * buffers take turns instead. The one handed out two frames ago is free again by now, because
+     * the loop never starts a second analysis while one is still running, so a frame in flight is
+     * never overwritten. The bytes the analysis sees are exactly the same as before; only the
+     * allocation is gone.
+     */
+    private byte[] spareFrame(byte[] bArr) {
+        byte[] spare = this.frameBufFlip ? this.frameBufB : this.frameBufA;
+        if (spare == null || spare.length != bArr.length) {
+            spare = new byte[bArr.length];
+            if (this.frameBufFlip) {
+                this.frameBufB = spare;
+            } else {
+                this.frameBufA = spare;
+            }
+        }
+        java.lang.System.arraycopy(bArr, 0, spare, 0, bArr.length);
+        this.frameBufFlip = !this.frameBufFlip;
+        return spare;
     }
 
     private com.instinct.videorecorder.HaarFace.Box bestBox(java.util.List<com.instinct.videorecorder.HaarFace.Box> list) {

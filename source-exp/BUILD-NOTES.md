@@ -51,6 +51,11 @@ then extract what the build needs (classes, native libraries, models):
   whose classes the app's own `libs/` already provide (firebase-encoders, transport, javax.inject,
   listenablefuture). Without that filter d8 fails with duplicate classes.
 
+- **The ML Kit bundled models are part of the package.** Copy `/tmp/mlk/assets/models_bundled`
+  into `assets-exp/` before the build. Without it the APK builds cleanly and is 3.5 MB small,
+  and ML Kit has no model to run on. Diff the finished package against the previous one; a
+  missing asset set is otherwise invisible.
+
 `build-exp.sh` also needs, from the existing master setup: `libs/*.jar` (MediaPipe tasks-vision,
 guava, protobuf and friends), `/tmp/aar/jni/*/libmediapipe_tasks_vision_jni.so`, `build/res.zip`
 (the app's resources, produced once by aapt2 from `res/`) and `assets/` (the landmarker and
@@ -78,18 +83,44 @@ GitHub Pages on `rathodhiren066/video-recorder`, `main` branch, root.
 GitHub asks for sudo re-authentication for key changes after a few hours of inactivity; the
 session can be confirmed with an emailed code.
 
-## Open work at handover (13 Dec, ~12:10 IST)
+## What changed on 13 Dec (6.1 and 6.2)
 
-1. **Vertical tolerance bug, unexplained.** A report showed "inside tolerance yes" with a down
-   offset of 43 per cent against a 5 per cent vertical tolerance, and the tone sounded 17 times.
-   The shipped rule (`Guide.centredPosition`) rejects both a vertical offset and an edge, and
-   passes off-phone tests, so either the printed verdict is stale or the key the tone saw was
-   different from the box in the report. First step: print the raw guidance key and the box on
-   the Centre line so the next report shows what the tone actually decided on.
-2. **Allocation load.** One session allocated 2.9 GB and ran 113 collections. The biggest
-   allocator is `handleFrame` cloning the full brightness plane, about 2 MB a frame. The designed
-   fix is a double buffer so the frame is never copied; it does not touch the recorder.
-3. Anything that changes guidance timing (landmarker cadence, thresholds) needs the user's word
-   first. His approved rules: the tone follows position only, wording and thresholds are his,
-   the light warning must fire in a dark room, and the recording path must not be touched while
-   he is testing it.
+### 6.1-mlkit (versionCode 53): the centre tone sounded with no face in view
+
+The guidance key for the no-face state is the single word `none`, and it carries no position
+tokens at all. `Guide.centredPosition` asked whether the across, down and edge tokens were empty,
+and on a key with no tokens every answer is yes, so an empty frame read as perfectly centred. One
+cause, both symptoms: the tone on every empty frame, and a Centre line saying "inside tolerance
+yes" next to a 43 per cent down offset that was simply printed from the last frame that still had
+a face. The vertical term was never ignored.
+
+The fix: `Guide.hasBox` accepts a key only when it has the four-token shape a real box produces,
+`centredPosition` refuses everything else, and the tone additionally requires a live box on that
+frame. The Centre line now prints the raw guidance key and the box the verdict was made on, with
+its age, and says in words when there is no live box and the offsets below are older.
+
+### 6.2-mlkit (versionCode 54): the per-frame frame copy
+
+`handleFrame` cloned the whole NV21 frame on every analysed frame, about 1.4 MB at 720p and eleven
+megabytes a second. That was most of the 2.9 GB a session allocated and the reason for 113
+collections. `spareFrame` now takes turns between two buffers, safe because the loop never starts
+a second analysis while one is running. The bytes the analysis sees are identical. This does not
+touch guidance, the recorder, or any threshold.
+
+## Open work at handover (13 Dec, ~12:20 IST)
+
+1. **Landmarker and pose cadence.** Running the landmarker on one analysed frame in four instead
+   of one in three would cut its share of the load, but it changes how often the head-turn, chin
+   and tilt advice can change. That is the user's decision, not a builder's: ask before changing
+   it. The double buffer in 6.2 needs no such permission and is already in.
+2. **`MpFaceMlKit.lastGray` is a fresh `int[]` every frame, and that is deliberate.** The light
+   check reads that plane on its own thread while the next frames are analysed, so reusing it
+   would hand the light check a plane that is being overwritten. If it is ever made reusable, the
+   light check needs its own copy first.
+3. Anything that changes guidance timing (cadence, thresholds, tolerance) needs the user's word
+   first. His approved rules: the tone follows position only, wording and thresholds are his, the
+   light warning must fire in a dark room, and the recording path must not be touched while he is
+   testing it.
+4. Both builds since 5.5 were made with a toolchain rebuilt from scratch on 13 Dec: JDK 17,
+   build-tools 34, platform 35, and the sixteen libraries at the versions `source/BUILD.md` pins.
+   Nothing in that rebuild is special-cased; the notes above are enough to do it again.
