@@ -557,3 +557,19 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   same file, because the recorder is paused and resumed rather than restarted. Nothing new was needed.
 - Nothing else changed: recording light, photo flashlight, sound routing, per-stage counters, guidance
   wording, tones, thresholds, name, package id and signing key are 8.17's.
+
+## 8.21 (versionCode 86) - the automatic shot uses the band that says "centred"
+
+- One change only. The automatic shot is armed and fired by the centre band, the same band that
+  sounds the tone and says the word "Centred". The tight-band refusal is gone from the automatic
+  path entirely: the fire site and the "already centred when photo mode opens" site both call the
+  ungated capture, so there is no second gate left anywhere.
+- Why: the app was telling him he was centred and then refusing the shot because he was not inside a
+  tighter band he had never been told about and could not find by ear. A photo slightly off centre is
+  worth more than a tone that promises a photo and never delivers one.
+- Everything else is 8.20: the steady wait (0.6 s quick, 2.6 s a few seconds) with the wait restarted
+  by movement over 2.5% of the frame, the re-arm after a second out of the band, one steady visit one
+  photo, the restored photo result text, the honest counters, the full report text file, the Settings
+  screen, the sound routing, the large still ladder, the centre word.
+- The report now says which band the automatic shot uses, and still counts arrivals, arms, fires,
+  refusals, frames waited for the camera and dropped face boxes.

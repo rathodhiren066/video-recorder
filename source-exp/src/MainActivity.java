@@ -2113,6 +2113,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
+        sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
         sb.append("Automatic photo: armed ").append(this.autoArmedCount).append(" times, fired ").append(this.autoFired)
                 .append(" times, refused by the camera ").append(this.autoRefused)
                 .append(", held back while the face stayed in the band ").append(this.autoHeldInBand)
@@ -3381,7 +3382,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 @Override // java.lang.Runnable
                 public void run() {
                     if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
-                        com.instinct.videorecorder.MainActivity.this.takePhoto(true);
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(false);
                     }
                 }
             }, 900L);
@@ -5622,11 +5623,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
                     }
                     if (!com.instinct.videorecorder.MainActivity.this.settleArmed) {
-                        if (centreTight) {
+                        if (centred) {
                             com.instinct.videorecorder.MainActivity.this.autoHeldInBand++;
                         }
-                    } else if (!centreTight) {
-                        // A dropped frame or a step out of the tight band is not a reason to give up:
+                    } else if (!centred) {
+                        // A dropped frame or a step out of the centre band is not a reason to give up:
                         // the wait restarts and the arm is kept, so a dark room where the box flickers
                         // still ends in a photo instead of nothing.
                         com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
@@ -5655,7 +5656,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         } else if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
                             // Counted only when the capture request was really issued, which is what
                             // takePhoto's answer means. A refusal leaves it armed to try again.
-                            if (com.instinct.videorecorder.MainActivity.this.takePhoto(true)) {
+                            if (com.instinct.videorecorder.MainActivity.this.takePhoto(false)) {
                                 com.instinct.videorecorder.MainActivity.this.autoFired++;
                                 com.instinct.videorecorder.MainActivity.this.settleArmed = false;
                                 com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
