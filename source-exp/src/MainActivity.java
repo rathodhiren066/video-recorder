@@ -237,6 +237,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int autoArmedCount;
     private volatile int autoFired;
     private volatile int autoHeldInBand;
+    private volatile int autoRefused;
+    private volatile int autoWaitedForCamera;
+    private volatile boolean settleArmed;
+    private volatile long outOfBandSince;
+    private volatile int autoFrameDrops;
+    private java.io.File reportFile;
     private volatile int photoResultFaults;
     private volatile boolean captureRetryArmed;
     private volatile boolean retryNormalShot;
@@ -2108,7 +2114,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Automatic photo: armed ").append(this.autoArmedCount).append(" times, fired ").append(this.autoFired)
-                .append(" times, held back while the face stayed in the band ").append(this.autoHeldInBand).append(" times\n");
+                .append(" times, refused by the camera ").append(this.autoRefused)
+                .append(", held back while the face stayed in the band ").append(this.autoHeldInBand)
+                .append(" times, frames waited because the camera was busy ").append(this.autoWaitedForCamera)
+                .append(", frames where the face box dropped out ").append(this.autoFrameDrops)
+                .append(", photos actually written ").append(this.photosTaken)
+                .append(", counters agree ").append(this.autoFired <= this.photosTaken ? "yes" : "NO, more fires than photos").append("\n");
         sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
                 .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
         sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
@@ -2384,12 +2395,45 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     /* JADX INFO: Access modifiers changed from: private */
     /** The uncapped report, for when the short one is not enough. Shared in parts if it is huge. */
+    /**
+     * The full report goes as a plain text FILE, never as an image and never truncated.
+     *
+     * He is blind, so the file is for whoever reads it for him, and a text file carries every
+     * number exactly. The old version put the whole report in the share text, which the receiving
+     * app cut off part way, so it is written to a file and shared as that file.
+     */
     public void shareFullReport() {
         java.lang.String str;
         try {
             str = buildReport();
         } catch (java.lang.Throwable th) {
             str = "The report could not be built: " + th;
+        }
+        java.io.File file = null;
+        try {
+            java.io.File dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS);
+            if (dir == null) {
+                dir = new java.io.File(getFilesDir(), "reports");
+            }
+            dir.mkdirs();
+            java.lang.String stamp = new java.text.SimpleDateFormat("d MMM h-mm a", java.util.Locale.US).format(new java.util.Date());
+            file = new java.io.File(dir, "Recorder report " + stamp + ".txt");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+            out.write(str.getBytes("UTF-8"));
+            out.flush();
+            out.close();
+            this.reportFile = file;
+            logEvent("full report written to " + file.getAbsolutePath() + ", " + str.length() + " characters");
+        } catch (java.lang.Throwable thFile) {
+            android.util.Log.w(TAG, "report file failed", thFile);
+            file = null;
+        }
+        if (file != null) {
+            say(com.instinct.videorecorder.Lang.tr("The full report is saved as a text file called ")
+                    + file.getName() + com.instinct.videorecorder.Lang.tr(", and the share sheet is open. Choose where to send it."));
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            shareFile(file, "text/plain", "Send the full diagnostic report");
+            return;
         }
         try {
             android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
@@ -2398,7 +2442,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             intent.putExtra("android.content.Intent.EXTRA_TEXT", str);
             startActivity(android.content.Intent.createChooser(intent, "Send full diagnostic report"));
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            say(com.instinct.videorecorder.Lang.tr("Full report ready. Choose WhatsApp to send it."));
+            say(com.instinct.videorecorder.Lang.tr("The report file could not be written, so the report is in the share sheet as text instead."));
         } catch (java.lang.Throwable th2) {
             say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
         }
@@ -3747,16 +3791,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private volatile boolean mustBeTightRetry;
 
-    public void takePhoto(boolean mustBeTight) {
+    public boolean takePhoto(boolean mustBeTight) {
         this.mustBeTightRetry = mustBeTight;
         if (!this.photoMode) {
-            return;
+            return false;
         }
         if (mustBeTight && !this.centreLatch.tight()) {
-            return;
+            return false;
         }
         if (this.photoBusy) {
-            return;
+            // The camera is still writing or rebuilding. Nothing was taken.
+            return false;
         }
         if (this.photoReader == null || this.session == null || !this.sessionReady || this.cameraDevice == null) {
             // The session is being rebuilt, which is normal for a moment after a large still or a
@@ -3778,16 +3823,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.lastFailStage = "photo mode never came back";
                 say(com.instinct.videorecorder.Lang.tr("Photo mode is still starting. One moment."));
             }
-            return;
+            return false;
         }
         this.shotTries = 0;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - this.lastPhotoAt < 1200L) {
-            return;
+            return false;
         }
         this.lastPhotoAt = now;
         this.photoBusy = true;
         this.lastShotHighRes = false;
+        boolean accepted = false;
         // Silence after the shot, so he can act on what he was just told. The tones keep going;
         // only speech waits, and it comes back on his next arrival in the centre.
         this.photoQuiet = true;
@@ -3798,7 +3844,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             // silence. Silence makes him think the work stopped, so he hears why it is quiet.
             say(com.instinct.videorecorder.Lang.tr("Taking the big photo. One moment."));
             captureHighRes();
-            return;
+            return true;
         }
         this.shotLiveLuma = this.curBoxLuma;
         this.shotBoxX = this.curBoxX;
@@ -3852,6 +3898,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             // The click goes at the instant the capture is handed to the camera, not when the
             // file lands, so what he hears is the shot itself.
             playShutter();
+            accepted = true;
             if (screenShot) {
                 this.ui.postDelayed(new java.lang.Runnable() {
                     @Override // java.lang.Runnable
@@ -3884,6 +3931,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 photoLost("capture request, twice", "The photo could not be taken.");
             }
         }
+        return accepted;
     }
 
     /**
@@ -4164,20 +4212,38 @@ public class MainActivity extends android.app.Activity implements android.view.S
             logEvent("the photo check threw, the result line is still set: " + thCheck);
             problems = "";
         }
-        java.lang.String fact = name + ": across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height, " + this.photoNumbers;
-        if (problems.length() > 0) {
-            fact = fact + ", said: " + problems;
-        }
-        this.photoFacts.add(fact);
-        while (this.photoFacts.size() > 10) {
-            this.photoFacts.remove(0);
+        try {
+            java.lang.String fact = name + ": across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height, " + this.photoNumbers;
+            if (problems.length() > 0) {
+                fact = fact + ", said: " + problems;
+            }
+            this.photoFacts.add(fact);
+            while (this.photoFacts.size() > 10) {
+                this.photoFacts.remove(0);
+            }
+        } catch (java.lang.Throwable thFact) {
+            this.photoResultFaults++;
+            logEvent("the photo fact line failed: " + thFact);
         }
         this.photosTaken++;
         this.photoBusy = false;
         this.captureRetryArmed = false;
         // The click has already said it happened. The voice only ever speaks a problem.
+        // This runs on the camera's own thread, and say() touches the on-screen status line, which
+        // throws off the UI thread. That throw was swallowing the rest of this method, which is why
+        // the result line kept the short text he saw. It is posted to the UI thread now.
         final java.lang.String spoken = com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : "");
-        say(spoken);
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    com.instinct.videorecorder.MainActivity.this.say(spoken);
+                } catch (java.lang.Throwable thSay) {
+                    com.instinct.videorecorder.MainActivity.this.photoResultFaults++;
+                    com.instinct.videorecorder.MainActivity.this.logEvent("the spoken photo line failed: " + thSay);
+                }
+            }
+        });
         java.lang.String onScreen = this.lastShotText;
         try {
             onScreen = shotResultText(problems);
@@ -5523,44 +5589,83 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 } else if (cue == -1) {
                     com.instinct.videorecorder.MainActivity.this.stopBeep();
                 }
-                // Automatic photo: every steady visit to the centre band takes a new photo. The
-                // shot disarms until the face leaves the band, so one visit is one photo and it
-                // cannot rapid fire while he stays centred. The manual button ignores all of this.
+                // Automatic photo, built on the trigger that already reached the shot: the centre cue
+                // fires 1 on the frame the face enters the band, which is the arrival the tone sounds
+                // for. That arrival arms the shot. The shot then waits until the face has held still
+                // for the chosen time, and the wait starts again whenever the face moves. The shot
+                // disarms, so a new arrival is needed for the next photo: one steady visit, one photo,
+                // no rapid fire. A camera that is still writing or rebuilding does not consume the
+                // wait: the shot fires the moment the camera is free.
                 if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
                     long settleNow = android.os.SystemClock.uptimeMillis();
-                    if (centreTight) {
-                        if (!com.instinct.videorecorder.MainActivity.this.autoArmed) {
-                            com.instinct.videorecorder.MainActivity.this.autoHeldInBand++;
-                        } else {
-                            double dxNow = com.instinct.videorecorder.MainActivity.this.curDx;
-                            double dyNow = com.instinct.videorecorder.MainActivity.this.curDy;
-                            if (com.instinct.videorecorder.MainActivity.this.tightSince == 0L) {
-                                com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
-                                com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
-                                com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
-                            } else if (java.lang.Math.abs(dxNow - com.instinct.videorecorder.MainActivity.this.tightDx) > 0.015d
-                                    || java.lang.Math.abs(dyNow - com.instinct.videorecorder.MainActivity.this.tightDy) > 0.015d) {
-                                com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
-                                com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
-                                com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
-                                com.instinct.videorecorder.MainActivity.this.autoSettleRestarts++;
-                            }
-                            long settleNeed = com.instinct.videorecorder.MainActivity.this.autoSettleMode == 0 ? 600L : 2600L;
-                            if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
-                                com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
-                                com.instinct.videorecorder.MainActivity.this.autoArmed = false;
-                                com.instinct.videorecorder.MainActivity.this.autoFired++;
-                                com.instinct.videorecorder.MainActivity.this.takePhoto(true);
-                            }
+                    if (cue == 1) {
+                        com.instinct.videorecorder.MainActivity.this.settleArmed = true;
+                        com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                        com.instinct.videorecorder.MainActivity.this.tightDx = com.instinct.videorecorder.MainActivity.this.curDx;
+                        com.instinct.videorecorder.MainActivity.this.tightDy = com.instinct.videorecorder.MainActivity.this.curDy;
+                        com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                    }
+                    if (!centred) {
+                        if (com.instinct.videorecorder.MainActivity.this.outOfBandSince == 0L) {
+                            com.instinct.videorecorder.MainActivity.this.outOfBandSince = settleNow;
                         }
                     } else {
+                        com.instinct.videorecorder.MainActivity.this.outOfBandSince = 0L;
+                    }
+                    if (!com.instinct.videorecorder.MainActivity.this.settleArmed
+                            && com.instinct.videorecorder.MainActivity.this.outOfBandSince != 0L
+                            && settleNow - com.instinct.videorecorder.MainActivity.this.outOfBandSince > 1000L) {
+                        // A second out of the band is a fresh visit, whether or not the cue gate
+                        // fires again. This is what re-arms it for the next photo.
+                        com.instinct.videorecorder.MainActivity.this.settleArmed = true;
                         com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
-                        if (!com.instinct.videorecorder.MainActivity.this.autoArmed) {
-                            com.instinct.videorecorder.MainActivity.this.autoArmed = true;
-                            com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                        com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                    }
+                    if (!com.instinct.videorecorder.MainActivity.this.settleArmed) {
+                        if (centreTight) {
+                            com.instinct.videorecorder.MainActivity.this.autoHeldInBand++;
+                        }
+                    } else if (!centreTight) {
+                        // A dropped frame or a step out of the tight band is not a reason to give up:
+                        // the wait restarts and the arm is kept, so a dark room where the box flickers
+                        // still ends in a photo instead of nothing.
+                        com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                        com.instinct.videorecorder.MainActivity.this.autoFrameDrops++;
+                    } else {
+                        double dxNow = com.instinct.videorecorder.MainActivity.this.curDx;
+                        double dyNow = com.instinct.videorecorder.MainActivity.this.curDy;
+                        if (com.instinct.videorecorder.MainActivity.this.tightSince == 0L) {
+                            com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                        } else if (java.lang.Math.abs(dxNow - com.instinct.videorecorder.MainActivity.this.tightDx) > 0.025d
+                                || java.lang.Math.abs(dyNow - com.instinct.videorecorder.MainActivity.this.tightDy) > 0.025d) {
+                            com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                            com.instinct.videorecorder.MainActivity.this.autoSettleRestarts++;
+                        }
+                        long settleNeed = com.instinct.videorecorder.MainActivity.this.autoSettleMode == 0 ? 600L : 2600L;
+                        boolean cameraFree = !com.instinct.videorecorder.MainActivity.this.photoBusy
+                                && com.instinct.videorecorder.MainActivity.this.session != null
+                                && com.instinct.videorecorder.MainActivity.this.sessionReady
+                                && com.instinct.videorecorder.MainActivity.this.photoReader != null;
+                        if (!cameraFree) {
+                            com.instinct.videorecorder.MainActivity.this.autoWaitedForCamera++;
+                        } else if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
+                            // Counted only when the capture request was really issued, which is what
+                            // takePhoto's answer means. A refusal leaves it armed to try again.
+                            if (com.instinct.videorecorder.MainActivity.this.takePhoto(true)) {
+                                com.instinct.videorecorder.MainActivity.this.autoFired++;
+                                com.instinct.videorecorder.MainActivity.this.settleArmed = false;
+                                com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                            } else {
+                                com.instinct.videorecorder.MainActivity.this.autoRefused++;
+                            }
                         }
                     }
                 } else {
+                    com.instinct.videorecorder.MainActivity.this.settleArmed = false;
                     com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
                 }
                 boolean offCentre = liveBox && !centred && com.instinct.videorecorder.Guide.hasBox(key);
