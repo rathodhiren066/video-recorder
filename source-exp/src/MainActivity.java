@@ -108,6 +108,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private float ttsPitch;
     private boolean toneBusy;
     // ---- photo mode (7.0): a still path that runs beside the preview and the detector
+    private final com.instinct.videorecorder.Guide.Centre centreLatch = new com.instinct.videorecorder.Guide.Centre();
+    private double curDx;
+    private double curDy;
+    private double lastShotDx;
+    private double lastShotDy;
+    private final java.util.ArrayList<java.lang.String> photoFacts = new java.util.ArrayList<>();
+    private android.media.SoundPool soundPool;
+    private int shutterId = -1;
     private volatile boolean photoMode;
     private volatile boolean autoPhoto = true;
     private android.media.ImageReader photoReader;
@@ -1901,6 +1909,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
+        sb.append("Centre band in use: photo only inside across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" of width and down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append(" of height around the 0.45 line, tone holds to ").append(pct(com.instinct.videorecorder.Guide.LEAVE_X)).append(" and ").append(pct(com.instinct.videorecorder.Guide.LEAVE_Y)).append(", box clear of every frame edge by ").append(pct(0.05d)).append("\n");
+        for (int pi = 0; pi < this.photoFacts.size(); pi++) {
+            sb.append("Photo offsets ").append(pi + 1).append(" of ").append(this.photoFacts.size()).append(": ").append(this.photoFacts.get(pi)).append("\n");
+        }
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
         sb.append("Earphones: ").append(headphonesOn() ? this.earphoneType + ", so during a take both tones play into them and the microphone stays clean" : "none connected, so during a take neither tone plays and the short centred chime is used instead").append(this.headphonesSeen ? ", earphones have been seen this session" : "").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
@@ -2569,6 +2581,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 z = true;
             }
             this.rotLocked = z;
+            this.centreLatch.reset();
             closeReader();
             android.media.ImageReader newInstance = android.media.ImageReader.newInstance(this.previewWidth, this.previewHeight, 35, 2);
             this.reader = newInstance;
@@ -2736,6 +2749,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.photoMode = on;
         this.autoPhoto = on;
         if (on) {
+            loadShutter();
+        }
+        if (on) {
             openPhotoReader();
         } else {
             closePhotoReader();
@@ -2754,7 +2770,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 @Override // java.lang.Runnable
                 public void run() {
                     if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
-                        com.instinct.videorecorder.MainActivity.this.takePhoto();
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(true);
                     }
                 }
             }, 900L);
@@ -2887,7 +2903,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * the detector keep running on the small stream, so the guidance and the tones do not stop.
      */
     public void takePhoto() {
+        takePhoto(false);
+    }
+
+    /**
+     * @param mustBeTight true for every automatic shot: it is refused outside the tight band, so
+     *                    no future change can quietly let a photo out of the margin the tone is
+     *                    allowed to keep sounding in. The button he presses is not refused.
+     */
+    public void takePhoto(boolean mustBeTight) {
         if (!this.photoMode) {
+            return;
+        }
+        if (mustBeTight && !this.centreLatch.tight()) {
             return;
         }
         if (this.photoBusy) {
@@ -2903,6 +2931,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastPhotoAt = now;
         this.photoBusy = true;
+        this.lastShotDx = this.curDx;
+        this.lastShotDy = this.curDy;
         try {
             android.hardware.camera2.CaptureRequest.Builder builder = this.cameraDevice.createCaptureRequest(2);
             builder.addTarget(this.photoReader.getSurface());
@@ -2925,6 +2955,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             } catch (java.lang.Throwable th3) {
             }
             this.session.capture(builder.build(), null, bgHandler());
+            // The click goes at the instant the capture is handed to the camera, not when the
+            // file lands, so what he hears is the shot itself.
+            playShutter();
         } catch (java.lang.Throwable th4) {
             android.util.Log.w(TAG, "still capture failed", th4);
             this.photoBusy = false;
@@ -2999,6 +3032,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastPhotoName = name;
         this.lastPhotoFile = file;
+        java.lang.String fact = name + ": across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height";
+        this.photoFacts.add(fact);
+        while (this.photoFacts.size() > 10) {
+            this.photoFacts.remove(0);
+        }
         this.photosTaken++;
         this.photoBusy = false;
         say(com.instinct.videorecorder.Lang.tr("Photo taken."));
@@ -3112,6 +3150,59 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 } catch (java.io.IOException e) {
                 }
             }
+        }
+    }
+
+    /** A small signed percentage, for the report only. */
+    private static java.lang.String pct(double fraction) {
+        java.lang.String sign = fraction < 0.0d ? "-" : "+";
+        return sign + java.lang.Math.round(java.lang.Math.abs(fraction) * 1000.0d) / 10.0d + "%";
+    }
+
+    /**
+     * The shutter. A real click, on the media stream at full level, so the phone's silent or
+     * vibrate mode does not swallow it and it cannot be mistaken for one of the guidance tones.
+     * It is the sound that tells him the photo happened, so it plays at the capture, and it plays
+     * only when a capture was actually issued.
+     */
+    private void playShutter() {
+        try {
+            if (this.shutterId <= 0) {
+                loadShutter();
+            }
+            if (this.shutterId > 0 && this.soundPool != null) {
+                this.soundPool.play(this.shutterId, 1.0f, 1.0f, 1, 0, 1.0f);
+            }
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "shutter click failed", th);
+        }
+    }
+
+    private void loadShutter() {
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), "shutter.wav");
+            if (!file.exists() || file.length() == 0L) {
+                java.io.InputStream in = getAssets().open("shutter.wav");
+                java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+                byte[] buffer = new byte[8192];
+                while (true) {
+                    int read = in.read(buffer);
+                    if (read <= 0) {
+                        break;
+                    }
+                    out.write(buffer, 0, read);
+                }
+                out.close();
+                in.close();
+            }
+            if (this.soundPool == null) {
+                android.media.AudioAttributes attributes = new android.media.AudioAttributes.Builder().setUsage(4).setContentType(4).build();
+                this.soundPool = new android.media.SoundPool.Builder().setMaxStreams(2).setAudioAttributes(attributes).build();
+            }
+            this.shutterId = this.soundPool.load(file.getAbsolutePath(), 1);
+        } catch (java.lang.Throwable th) {
+            this.shutterId = -1;
+            logEvent("shutter sound could not be loaded: " + th);
         }
     }
 
@@ -3722,6 +3813,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         final boolean liveBox = has;
+        final boolean centreLatched = has && this.centreLatch.step(bx, by, bwd, bhd, has);
+        final boolean centreTight = has && this.centreLatch.tight();
+        if (has) {
+            this.curDx = (bx + (bwd / 2.0d)) - 0.5d;
+            this.curDy = (by + (bhd / 2.0d)) - com.instinct.videorecorder.Guide.TARGET_Y;
+        }
         final java.lang.String key = guide[0] + extraKey;
         java.lang.String englishText = extra.isEmpty() ? guide[1] : guide[1] + extra;
         java.lang.String translatedText = com.instinct.videorecorder.Lang.buildGuidance(key);
@@ -3738,7 +3835,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
                     com.instinct.videorecorder.MainActivity.this.noteGuideChange();
                 }
-                boolean centred = liveBox && com.instinct.videorecorder.Guide.centredPosition(key);
+                boolean centred = centreLatched;
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
@@ -3748,8 +3845,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.centredEntries++;
                     com.instinct.videorecorder.MainActivity.this.centredAnnounced++;
                     com.instinct.videorecorder.MainActivity.this.centreCue();
-                    if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
-                        com.instinct.videorecorder.MainActivity.this.takePhoto();
+                    // Auto fires only in the tight band, never in the tone's margin: the photo is
+                    // the strictest case, so this call is the one that demands it.
+                    if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto && centreTight) {
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(true);
                     }
                 } else if (cue == -1) {
                     com.instinct.videorecorder.MainActivity.this.stopBeep();

@@ -167,3 +167,27 @@ deliberately not taken: he wants it running continuously, and it is his call, no
   or blink in the ordinary way, so an eye-open gate would stop the photo being taken at all.
 - Detector configuration unchanged from 6.9 (ML Kit FAST, no landmarks, no contours, no
   classification, min face size 0.08) so the cadence he has now is not put at risk unmeasured.
+
+## 7.1-mlkit (versionCode 63) - centred has to mean centred, and a real shutter click
+
+- He ruled that a blind person cannot check a photo afterwards, so a generous band is the failure,
+  not kindness. The verdict is tight everywhere now, guidance included:
+    DEAD_X 0.10 -> 0.035 (across, of frame width)
+    DEAD_Y 0.05 -> 0.02 (down, of frame height, around the 0.45 line)
+    EDGE   0.02 -> 0.05 (the box must stay this clear of every frame edge)
+- Two meanings, kept apart in Guide.Centre on purpose:
+    tight()  the band a photo may be taken in. Never widens, for anything.
+    step()   the tone, which is tight on the way in and holds to 1.5x on the way out
+             (LEAVE_X 0.0525, LEAVE_Y 0.03) so it cannot chatter.
+  takePhoto(boolean mustBeTight) refuses every automatic shot outside tight(), so no later change
+  can quietly let a shot out of the tone's margin. The button he presses is never refused.
+- The tone and the speech share the same tightened tokens; video mode gets the same verdict
+  because it is the same analysis path.
+- Diagnostic report: the band constants, and the across/down offset of the last ten photos at the
+  moment of capture, so what the app called centred can be proved instead of argued from a picture.
+- Shutter: every capture plays a real click (assets/shutter.wav, 0.13 s, two transients, synthesised
+  here rather than sampled from anywhere), through a SoundPool on the media stream at full level,
+  fired at the instant the capture request is issued. Silent and vibrate mode do not mute media, so
+  the click still sounds. A failed capture plays no click; he hears the spoken failure line instead.
+- Still unchanged: detector configuration (ML Kit FAST, no landmarks/contours/classification), the
+  guidance wording, the tones, the earphone rule, the close-all teardown and the recording path.
