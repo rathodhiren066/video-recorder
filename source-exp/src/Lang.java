@@ -44,6 +44,12 @@ public final class Lang {
     }
 
     static {
+        p("Take another photo",
+          "एक और फोटो लें",
+          "બીજો ફોટો લો");
+        p("Guidance back on.",
+          "मार्गदर्शन फिर चालू।",
+          "માર્ગદર્શન ફરી ચાલુ.");
         p("Photo result. ",
           "फोटो का नतीजा। ",
           "ફોટાનું પરિણામ. ");

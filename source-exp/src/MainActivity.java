@@ -122,6 +122,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int tiltState;
     private android.hardware.SensorManager sensorManager;
     private android.widget.Button btnNamePhoto;
+    private android.widget.Button btnAnotherPhoto;
     private android.widget.TextView shotResultView;
     private volatile java.lang.String lastShotText = "";
     private android.widget.CheckBox loudBox;
@@ -1426,6 +1427,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }));
         // A photo stays inside the app until he saves it. Nothing goes into the gallery by itself.
+        // The way out of the silence after a shot: his own press puts the guidance back on.
+        this.btnAnotherPhoto = addButton(this.recordPanel, "Take another photo");
+        this.btnAnotherPhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.resumeGuidance();
+            }
+        }));
         this.btnSavePhoto = addButton(this.recordPanel, "Save photo to phone");
         this.btnSavePhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
             @Override // android.view.View.OnClickListener
@@ -3430,6 +3439,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
+    /**
+     * Ends the silence after a shot on his own terms.
+     *
+     * The quiet after a photo was leaving him stranded: getting back to the centre is exactly what
+     * the guidance is for, so waiting to be centred before it speaks again is a closed loop. His
+     * press breaks it. The guidance then runs exactly as it did before the first photo: same lines,
+     * same rules, same tones.
+     */
+    public void resumeGuidance() {
+        say(com.instinct.videorecorder.Lang.tr("Guidance back on."));
+        this.ui.postDelayed(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MainActivity.this.photoQuiet = false;
+                com.instinct.videorecorder.MainActivity.this.spokenKey = "";
+                com.instinct.videorecorder.MainActivity.this.pendingKey = "";
+                com.instinct.videorecorder.MainActivity.this.lastGuideAt = 0L;
+                com.instinct.videorecorder.MainActivity.this.lastVerdictKey = null;
+                com.instinct.videorecorder.MainActivity.this.logEvent("guidance resumed by his press");
+            }
+        }, 1200L);
+    }
+
     /** Everything the app said at the click, plus where he was, as one readable block. */
     private java.lang.String shotResultText(java.lang.String problems) {
         java.lang.StringBuilder sb = new java.lang.StringBuilder();
@@ -5102,6 +5134,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.btnSharePhoto != null) {
             this.btnSharePhoto.setVisibility(photo ? 0 : 8);
             this.btnSharePhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnAnotherPhoto != null) {
+            this.btnAnotherPhoto.setVisibility(photo ? 0 : 8);
+            this.btnAnotherPhoto.setEnabled(photo && !this.recording);
         }
         if (this.btnNamePhoto != null) {
             this.btnNamePhoto.setVisibility(photo ? 0 : 8);

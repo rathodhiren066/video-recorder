@@ -278,3 +278,15 @@ to hear "centred", and it gets its own build rather than riding along with twelv
 - Double tapping it re-speaks the same line in the app's own voice.
 - Before any photo it reads "Photo result. No photo yet."
 - The report prints the same text under "Photo result on screen:".
+
+## 8.4-mlkit (versionCode 68) - the way out of the silence
+
+- New photo-mode button "Take another photo". Pressing it speaks "Guidance back on." and, a second
+  later so the confirmation is not cut off, clears the post-shot quiet and forces the current
+  verdict to be spoken again at once. From there the guidance runs exactly as it did before the
+  first photo: same lines, same rules, same tones, same speed.
+- Why it was needed: the silence after a shot cleared only on his next arrival in the centre, and
+  getting back to the centre is precisely what the guidance is for. He was stranded until he
+  happened to land centred.
+- The photo result block, the single voice, the named light directions, the speed and the earphone
+  pan are untouched.
