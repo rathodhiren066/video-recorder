@@ -174,14 +174,30 @@ public final class Guide {
      * down, and whether the face is running out of the frame at an edge.
      */
     public static boolean centredPosition(String key) {
-        if (key == null) {
+        if (!hasBox(key)) {
             return false;
         }
-        int h = key.indexOf("|h=");
         String horiz = tokenOf(key, "h=");
         String vert = tokenOf(key, "v=");
         String edge = tokenOf(key, "e=");
         return horiz.length() == 0 && vert.length() == 0 && edge.length() == 0;
+    }
+
+    /**
+     * True only when the key was built from a real face box.
+     *
+     * "none", "dark" and "starting" carry no position tokens at all, and an empty token reads
+     * as centred: that is exactly how the tone came to sound on every frame with no face in
+     * view. A box key always carries all four tokens in this order, so the shape of the key is
+     * the test. Anything else is not a position, and a position that does not exist can never
+     * be inside the window.
+     */
+    public static boolean hasBox(String key) {
+        return key != null
+                && key.startsWith("h=")
+                && key.indexOf("|v=") > 0
+                && key.indexOf("|s=") > 0
+                && key.indexOf("|e=") > 0;
     }
 
     private static String tokenOf(String key, String name) {

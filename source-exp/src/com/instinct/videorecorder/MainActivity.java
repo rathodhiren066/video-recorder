@@ -190,6 +190,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean darkState = false;
     private int lastFacePxW = 0;
     private long lastFaceAt = 0;
+    private double lastBoxX = 0.0d;
+    private double lastBoxY = 0.0d;
+    private double lastBoxW = 0.0d;
+    private double lastBoxH = 0.0d;
+    private int lastBoxPxW = 0;
+    private int lastBoxPxH = 0;
+    private long lastBoxAt = 0;
     private long lastRotLockAt = 0;
     private boolean frameStallWarned = false;
     private long lastFrameRecoveryAt = 0;
@@ -1466,10 +1473,23 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Stability: guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds, tracked box moved ").append(java.lang.Math.round(this.lastMovePx)).append(" px since the last frame, ").append(java.lang.Math.round(averageMove(uptimeMillis))).append(" px average over the last 10 seconds, tracker locked: ").append(this.tracker.isLocked() ? "yes" : "no").append(", face switches ").append(this.tracker.switches()).append(" since the camera opened").append(", held this face for ").append(this.tracker.lockedForMs(uptimeMillis) < 0 ? "no face yet" : secs(this.tracker.lockedForMs(uptimeMillis)) + " s").append("\n");
         sb.append("Voice: ").append(voiceLine()).append("\n");
         sb.append("Summary: ").append(this.lastSummary.length() == 0 ? "none said yet" : this.lastSummary).append(", said ").append(this.summaryAt == 0 ? "never" : secs(ageMs(uptimeMillis, this.summaryAt)) + " s ago").append(", distance bucket ").append(this.distState == 1 ? "too far" : this.distState == 2 ? "too close" : "good").append("\n");
+        long boxAgeMs = this.lastBoxAt == 0 ? -1L : ageMs(uptimeMillis, this.lastBoxAt);
+        boolean liveBoxNow = boxAgeMs >= 0 && boxAgeMs <= 400;
+        java.lang.String boxWhere = "x " + java.lang.Math.round(this.lastBoxX * 100.0d) / 100.0d + " y " + java.lang.Math.round(this.lastBoxY * 100.0d) / 100.0d + " w " + java.lang.Math.round(this.lastBoxW * 100.0d) / 100.0d + " h " + java.lang.Math.round(this.lastBoxH * 100.0d) / 100.0d + " of the frame, " + this.lastBoxPxW + " by " + this.lastBoxPxH + " px";
+        java.lang.String boxReport;
+        if (this.lastBoxAt == 0) {
+            boxReport = "none, no face box has been seen yet";
+        } else if (liveBoxNow) {
+            boxReport = boxWhere + ", fresh this frame";
+        } else {
+            boxReport = "no live face box now, so this verdict is not a position at all; the last box was " + boxWhere + ", seen " + secs(boxAgeMs) + " s ago, and the offsets below come from that box";
+        }
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(" (tolerance across plus or minus ").append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * 1000.0d) / 10.0d).append(" per cent of the width, ")
                 .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * (this.previewWidth > 0 ? this.previewWidth : 640))).append(" px on a ").append(this.previewWidth > 0 ? this.previewWidth : 640).append(" px wide frame, and down plus or minus ")
                 .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_Y * 1000.0d) / 10.0d).append(" per cent, size ignored)")
+                .append(", raw guidance key ").append(this.lastVerdictKey.length() == 0 ? "none yet" : "\"" + this.lastVerdictKey + "\"")
+                .append(", face box the verdict was made on ").append(boxReport)
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
                 .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
@@ -2673,6 +2693,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastBestCy = by + (bhd / 2.0d);
             this.lastFaceAt = uptimeMillis;
             this.lastFacePxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
+            this.lastBoxX = bx;
+            this.lastBoxY = by;
+            this.lastBoxW = bwd;
+            this.lastBoxH = bhd;
+            this.lastBoxPxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
+            this.lastBoxPxH = (int) java.lang.Math.round(bhd * ((double) (bh > 0 ? bh : i2)));
+            this.lastBoxAt = uptimeMillis;
         }
         this.faceCountNow = faceCount;
         int countToSay = this.countGate.step(faceCount, uptimeMillis);
@@ -2816,6 +2843,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 extraKey = extraKey + "|perfect=yes";
             }
         }
+        final boolean liveBox = has;
         final java.lang.String key = guide[0] + extraKey;
         java.lang.String englishText = extra.isEmpty() ? guide[1] : guide[1] + extra;
         java.lang.String translatedText = com.instinct.videorecorder.Lang.buildGuidance(key);
@@ -2832,7 +2860,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
                     com.instinct.videorecorder.MainActivity.this.noteGuideChange();
                 }
-                boolean centred = com.instinct.videorecorder.Guide.centredPosition(key);
+                boolean centred = liveBox && com.instinct.videorecorder.Guide.centredPosition(key);
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
