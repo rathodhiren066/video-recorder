@@ -11,6 +11,11 @@ package com.instinct.videorecorder;
 public final class Chime {
     private static final double LOW_HZ = 880.0;      // A5
     private static final double HIGH_HZ = 1318.51;   // E6, a perfect fifth up
+    /**
+     * The off-centre blip, an octave below the steady centred tone's 660 Hz and far below both
+     * notes of the centred chime, so the two states can never be confused at any volume.
+     */
+    private static final double OFF_HZ = 330.0;      // E4
 
     private Chime() {
     }
@@ -23,6 +28,21 @@ public final class Chime {
         short[] out = new short[first + gap + second];
         note(out, 0, first, LOW_HZ, sampleRate, 0.62d);
         note(out, first + gap, second, HIGH_HZ, sampleRate, 0.70d);
+        return out;
+    }
+
+    /**
+     * Mono 16-bit PCM for the off-centre blip.
+     *
+     * Deliberately nothing like the centred sounds: one low note, a single beat rather than a
+     * pair, shorter and softer. It is meant to repeat slowly, so each beat says "still out"
+     * rather than "arrived", and the low pitch carries across a room and stays easy to tell
+     * from the high centred chime even at a distance.
+     */
+    public static short[] offCentre(int sampleRate) {
+        int length = samples(80, sampleRate);
+        short[] out = new short[length];
+        note(out, 0, length, OFF_HZ, sampleRate, 0.55d);
         return out;
     }
 

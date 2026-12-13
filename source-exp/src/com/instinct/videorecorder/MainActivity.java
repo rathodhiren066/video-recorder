@@ -111,6 +111,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int centredEntries;
     private int centredAnnounced;
     private int centredTones;
+    private android.media.AudioTrack offTrack;
+    private boolean offBroken;
+    private boolean offCueOn;
+    private long offCueBlips;
+    private long offCueSpells;
+    private static final long OFF_GAP_MS = 900L;
     private volatile com.instinct.videorecorder.MpFaceMesh mesh;
     private volatile com.instinct.videorecorder.MpSeg seg;
     private boolean meshBroken;
@@ -762,7 +768,82 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
+    /**
+     * The off-centre cue: one low blip every 900 ms while a live face sits outside the window.
+     *
+     * He asked for this so the two states are always audible without waiting for a spoken line.
+     * The centred tone is untouched and means what it always meant. This one is only ever
+     * started from a live face box that is not centred, so no face means neither sound, and it
+     * obeys the same recording rule as the centred tone: silent during a take unless headphones
+     * are plugged in.
+     */
+    private void startOffCue() {
+        if (this.offBroken || this.offCueOn) {
+            return;
+        }
+        if (this.recording && !this.headphonesOn()) {
+            return;
+        }
+        this.offCueOn = true;
+        this.offCueSpells++;
+        playOffBlip();
+        this.ui.postDelayed(this.offCueTick, OFF_GAP_MS);
+    }
+
+    private void stopOffCue() {
+        if (!this.offCueOn) {
+            return;
+        }
+        this.offCueOn = false;
+        this.ui.removeCallbacks(this.offCueTick);
+    }
+
+    private final java.lang.Runnable offCueTick = new java.lang.Runnable() {
+        @Override // java.lang.Runnable
+        public void run() {
+            if (!com.instinct.videorecorder.MainActivity.this.offCueOn) {
+                return;
+            }
+            if (com.instinct.videorecorder.MainActivity.this.recording && !com.instinct.videorecorder.MainActivity.this.headphonesOn()) {
+                com.instinct.videorecorder.MainActivity.this.stopOffCue();
+                return;
+            }
+            com.instinct.videorecorder.MainActivity.this.playOffBlip();
+            com.instinct.videorecorder.MainActivity.this.ui.postDelayed(this, OFF_GAP_MS);
+        }
+    };
+
+    private void playOffBlip() {
+        try {
+            if (this.offTrack == null) {
+                int sampleRate = 44100;
+                short[] data = com.instinct.videorecorder.Chime.offCentre(sampleRate);
+                this.offTrack = new android.media.AudioTrack.Builder()
+                        .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                        .setAudioFormat(new android.media.AudioFormat.Builder()
+                                .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(data.length * 2)
+                        .build();
+                this.offTrack.write(data, 0, data.length);
+            }
+            this.offTrack.stop();
+            this.offTrack.reloadStaticData();
+            this.offTrack.play();
+            this.offCueBlips++;
+        } catch (java.lang.Throwable th) {
+            this.offBroken = true;
+            this.offCueOn = false;
+            android.util.Log.w(TAG, "off-centre cue failed", th);
+        }
+    }
+
     private void stopBeep() {
+        stopOffCue();
         if (!this.beepOn || this.beepTrack == null) {
             return;
         }
@@ -1535,9 +1616,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", entered centre ").append(this.centredEntries).append(" times")
                 .append(", announced ").append(this.centredAnnounced).append(" times")
                 .append(", tone played ").append(this.centredTones).append(" times")
+                .append(", off-centre cue sounded ").append(this.offCueBlips).append(" times in ").append(this.offCueSpells).append(" spells")
                 .append(", dips into centre ignored ").append(this.centredDips - this.centredEntries).append(" times")
                 .append(", centre cue running: ").append(this.cueGate.running() ? "yes" : "no")
-                .append(", the tone follows the same decision on the same frame with no hold of its own, and the spoken line goes out through ")
+                .append(", centred is the steady tone and off centre is the low blip every 900 ms, both from the same decision on the same frame with no hold, and neither sounds without a live face box; the spoken line goes out through ")
                 .append(this.ttsReady ? "the app's own speech engine" : "TalkBack, which queues it out of our sight")
                 .append(", so a spoken line can run behind the tone").append("\n");
         com.instinct.videorecorder.MpFaceMesh.Mesh meshReport = this.lastMesh;
@@ -2982,6 +3064,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.centreCue();
                 } else if (cue == -1) {
                     com.instinct.videorecorder.MainActivity.this.stopBeep();
+                }
+                boolean offCentre = liveBox && !centred && com.instinct.videorecorder.Guide.hasBox(key);
+                if (offCentre) {
+                    com.instinct.videorecorder.MainActivity.this.startOffCue();
+                } else {
+                    com.instinct.videorecorder.MainActivity.this.stopOffCue();
                 }
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
                 if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
