@@ -2,6 +2,7 @@ package com.instinct.videorecorder;
 
 /* loaded from: classes.dex */
 public class MainActivity extends android.app.Activity implements android.view.SurfaceHolder.Callback {
+    private static final java.lang.String[] AUTO_SETTLE_UI = new java.lang.String[]{"Quick", "After a few seconds"};
     private static final long GUIDE_MIN_GAP = 600;
     private static final long GUIDE_REPEAT_GAP = 12000;
     private static final long QUIET_AFTER_TOUCH = 800;
@@ -226,6 +227,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int failCapture, failLargeSave, failOrdSave, failWrite, failLargeSession, failLargeTimeout, failNotReady;
     private volatile int retriesAfterFailure;
     private volatile String lastFailStage = "none";
+    private volatile int photoResultWrites;
+    private volatile int autoSettleMode;
+    private long tightSince;
+    private double tightDx;
+    private double tightDy;
+    private volatile int autoSettleRestarts;
+    private volatile boolean autoArmed = true;
+    private volatile int autoArmedCount;
+    private volatile int autoFired;
+    private volatile int autoHeldInBand;
+    private volatile int photoResultFaults;
     private volatile boolean captureRetryArmed;
     private volatile boolean retryNormalShot;
     /** Whether the still itself had a face in it, which is not the same as the live count. */
@@ -1486,6 +1498,40 @@ public class MainActivity extends android.app.Activity implements android.view.S
         });
         this.updateVideoLightLabel();
         this.settingsPanel.addView(videoLightCheck);
+        // How long the face must hold still before the automatic shot fires.
+        android.widget.TextView settleLabel = new android.widget.TextView(this);
+        trLabel(settleLabel, "Automatic photo wait");
+        settleLabel.setTextColor(-3355444);
+        settleLabel.setTextSize(16.0f);
+        this.settingsPanel.addView(settleLabel);
+        this.autoSettleMode = this.prefs.getInt("auto_settle", 1);
+        android.widget.Spinner settleSpinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter settleAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, trAll(AUTO_SETTLE_UI));
+        settleAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        settleSpinner.setAdapter((android.widget.SpinnerAdapter) settleAdapter);
+        settleSpinner.setSelection(this.autoSettleMode);
+        settleSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr(this.autoSettleMode == 0
+                ? "Automatic photo wait: quick, about half a second"
+                : "Automatic photo wait: a few seconds, until the face is steady"));
+        settleSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                if (com.instinct.videorecorder.MainActivity.this.relabelling) {
+                    return;
+                }
+                com.instinct.videorecorder.MainActivity.this.autoSettleMode = i;
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putInt("auto_settle", i).commit();
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(i == 0
+                        ? "Automatic photo wait: quick, about half a second."
+                        : "Automatic photo wait: a few seconds, until your face is steady."));
+            }
+
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(android.widget.AdapterView<?> adapterView) {
+            }
+        });
+        this.settingsPanel.addView(settleSpinner);
         // The old "Swap left and right" checkbox is gone: it was impossible to explain to a blind
         // user, and getting it wrong flips every left and right instruction. The app now always
         // mirrors the front camera, which is the setting that was correct on his phone.
@@ -2061,6 +2107,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
+        sb.append("Automatic photo: armed ").append(this.autoArmedCount).append(" times, fired ").append(this.autoFired)
+                .append(" times, held back while the face stayed in the band ").append(this.autoHeldInBand).append(" times\n");
+        sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
+                .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
+        sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
         sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
         sb.append("Guidance voice: the app's own engine only; accessibility announcements only while the engine is not ready\n");
         sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
@@ -4093,7 +4144,26 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastPhotoName = name;
         this.lastPhotoFile = file;
         this.lastPhotoDims = width + "x" + height + ", " + data.length + " bytes";
-        java.lang.String problems = checkPhoto(file);
+        // The photo is on disk now, so the result line is set here and not at the end of the
+        // method: the analysis below reads a twelve megapixel still and anything that throws in
+        // it used to leave the panel saying "No photo yet" while the file sat in the gallery.
+        this.lastShotText = com.instinct.videorecorder.Lang.tr("Photo result. Photo taken.");
+        this.photoResultWrites++;
+        final java.lang.String quickText = this.lastShotText;
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MainActivity.this.showShotResult(quickText);
+            }
+        });
+        java.lang.String problems = "";
+        try {
+            problems = checkPhoto(file);
+        } catch (java.lang.Throwable thCheck) {
+            this.photoResultFaults++;
+            logEvent("the photo check threw, the result line is still set: " + thCheck);
+            problems = "";
+        }
         java.lang.String fact = name + ": across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height, " + this.photoNumbers;
         if (problems.length() > 0) {
             fact = fact + ", said: " + problems;
@@ -4108,12 +4178,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
         // The click has already said it happened. The voice only ever speaks a problem.
         final java.lang.String spoken = com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : "");
         say(spoken);
-        final java.lang.String onScreen = shotResultText(problems);
+        java.lang.String onScreen = this.lastShotText;
+        try {
+            onScreen = shotResultText(problems);
+        } catch (java.lang.Throwable thText) {
+            this.photoResultFaults++;
+            logEvent("the result text threw, keeping the short one: " + thText);
+            onScreen = this.lastShotText;
+        }
         this.lastShotText = onScreen;
+        final java.lang.String finalScreen = onScreen;
         this.ui.post(new java.lang.Runnable() {
             @Override // java.lang.Runnable
             public void run() {
-                showShotResult(onScreen);
+                showShotResult(finalScreen);
             }
         });
         logEvent("photo kept in the app " + file.getAbsolutePath() + " " + width + "x" + height + " " + data.length + " bytes");
@@ -5442,11 +5520,48 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.centreCue();
                     // Auto fires only in the tight band, never in the tone's margin: the photo is
                     // the strictest case, so this call is the one that demands it.
-                    if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto && centreTight) {
-                        com.instinct.videorecorder.MainActivity.this.takePhoto(true);
-                    }
                 } else if (cue == -1) {
                     com.instinct.videorecorder.MainActivity.this.stopBeep();
+                }
+                // Automatic photo: every steady visit to the centre band takes a new photo. The
+                // shot disarms until the face leaves the band, so one visit is one photo and it
+                // cannot rapid fire while he stays centred. The manual button ignores all of this.
+                if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
+                    long settleNow = android.os.SystemClock.uptimeMillis();
+                    if (centreTight) {
+                        if (!com.instinct.videorecorder.MainActivity.this.autoArmed) {
+                            com.instinct.videorecorder.MainActivity.this.autoHeldInBand++;
+                        } else {
+                            double dxNow = com.instinct.videorecorder.MainActivity.this.curDx;
+                            double dyNow = com.instinct.videorecorder.MainActivity.this.curDy;
+                            if (com.instinct.videorecorder.MainActivity.this.tightSince == 0L) {
+                                com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                                com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                                com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                            } else if (java.lang.Math.abs(dxNow - com.instinct.videorecorder.MainActivity.this.tightDx) > 0.015d
+                                    || java.lang.Math.abs(dyNow - com.instinct.videorecorder.MainActivity.this.tightDy) > 0.015d) {
+                                com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                                com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                                com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                                com.instinct.videorecorder.MainActivity.this.autoSettleRestarts++;
+                            }
+                            long settleNeed = com.instinct.videorecorder.MainActivity.this.autoSettleMode == 0 ? 600L : 2600L;
+                            if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
+                                com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                                com.instinct.videorecorder.MainActivity.this.autoArmed = false;
+                                com.instinct.videorecorder.MainActivity.this.autoFired++;
+                                com.instinct.videorecorder.MainActivity.this.takePhoto(true);
+                            }
+                        }
+                    } else {
+                        com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                        if (!com.instinct.videorecorder.MainActivity.this.autoArmed) {
+                            com.instinct.videorecorder.MainActivity.this.autoArmed = true;
+                            com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                        }
+                    }
+                } else {
+                    com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
                 }
                 boolean offCentre = liveBox && !centred && com.instinct.videorecorder.Guide.hasBox(key);
                 if (offCentre) {
