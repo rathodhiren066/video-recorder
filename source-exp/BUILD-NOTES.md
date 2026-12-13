@@ -360,3 +360,22 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   and which path each photo took.
 - Size choices are recomputed on every camera open, not only the first, so a flip to the other lens
   cannot leave a stale size behind.
+
+## 8.10-mlkit (versionCode 74) - what the photo path was actually doing
+
+- The report no longer confuses the two sizes. It prints "Last photo written: <dims>, <bytes>, via the
+  large still or the ordinary capture", then "Large still size: <w>x<h>, path in use or given up",
+  then "Ordinary still size, used only when the large still is unavailable". 8.9's single "Still
+  chosen" line was the ordinary fallback size and read as if the large still had been thrown away.
+- Failures during a rebuild: a shot pressed while the session was being rebuilt counted as a failure.
+  It now waits, retrying up to four times at 350 ms, and only speaks the "still starting" line if the
+  session really is not coming back. That was the likely source of "photos taken 8, failed 6": the
+  large still rebuilds the session after every shot, and an auto shot landing in that window threw.
+- No face and too dark are now different facts. If the face box at the shot is too small to trust,
+  the line is "No face was found in the photo, so the light on your face could not be checked", and
+  the result text says "No face in the photo" instead of "Faces 0".
+- Face mapping onto the still is orientation aware: if the still was written the other way round from
+  the analysis frame, the box is rotated onto it (90 and 270 both handled) and the report says which
+  mapping was used.
+- Contradiction guard: if the still reads dark on his face but the live frame read his face as bright
+  at that moment, no lighting verdict is given at all and the report says the two disagreed.

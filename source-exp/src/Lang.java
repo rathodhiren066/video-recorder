@@ -44,6 +44,12 @@ public final class Lang {
     }
 
     static {
+        p("No face was found in the photo, so the light on your face could not be checked. Take it again with your face in the middle of the picture.",
+          "फोटो में चेहरा नहीं मिला, इसलिए चेहरे की रोशनी जाँच नहीं जा सकी। फिर से फोटो लें और चेहरा तस्वीर के बीच में रखें।",
+          "ફોટોમાં ચહેરો મળ્યો નહીં, તેથી ચહેરા પરનો પ્રકાશ ચકાસી શકાયો નહીં. ફરી ફોટો લો અને ચહેરો ચિત્રની વચ્ચે રાખો.");
+        p("No face in the photo. ",
+          "फोटो में कोई चेहरा नहीं। ",
+          "ફોટોમાં કોઈ ચહેરો નથી. ");
         p("Taking the big photo. One moment.",
           "बड़ी फोटो ले रहे हैं। एक पल रुकिए।",
           "મોટો ફોટો લઈ રહ્યા છીએ. એક ક્ષણ થોભો.");

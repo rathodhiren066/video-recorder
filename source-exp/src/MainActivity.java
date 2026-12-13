@@ -188,6 +188,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private long highResStartedAt;
     private volatile boolean highResBroken;
     private volatile boolean lastShotHighRes;
+    private java.lang.String lastPhotoDims = "none";
+    private int curBoxLuma = -1;
+    private int shotLiveLuma = -1;
+    private java.lang.String mapUsed = "plain";
+    private int shotTries;
     private volatile boolean retryNormalShot;
     private boolean offBroken;
     private boolean offCueOn;
@@ -1832,8 +1837,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
         sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append("\n");
         sb.append("High resolution JPEG sizes: ").append(this.highResList.length() > 0 ? this.highResList : "not read yet").append("\n");
-        sb.append("Still path: ").append(this.lastShotHighRes ? "large still in its own session" : (this.highResBroken ? "large still given up on this phone, ordinary capture" : "ordinary capture")).append(", large size available ").append(this.highResSize == null ? "none" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append("\n");
-        sb.append("Still chosen: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
+        sb.append("Face mapping on the still: ").append(this.mapUsed).append(", live face light at the shot ").append(this.shotLiveLuma).append("\n");
+        sb.append("Last photo written: ").append(this.lastPhotoDims).append(", via ").append(this.lastShotHighRes ? "the large still" : "the ordinary capture").append("\n");
+        sb.append("Large still size: ").append(this.highResSize == null ? "none offered by the camera" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append(", path ").append(this.highResBroken ? "given up for this session after a failure" : "in use").append("\n");
+        sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
         sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
@@ -3247,7 +3254,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
      *                    no future change can quietly let a photo out of the margin the tone is
      *                    allowed to keep sounding in. The button he presses is not refused.
      */
+    private volatile boolean mustBeTightRetry;
+
     public void takePhoto(boolean mustBeTight) {
+        this.mustBeTightRetry = mustBeTight;
         if (!this.photoMode) {
             return;
         }
@@ -3257,10 +3267,25 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.photoBusy) {
             return;
         }
-        if (this.photoReader == null || this.session == null || this.cameraDevice == null) {
-            say(com.instinct.videorecorder.Lang.tr("Photo mode is still starting. One moment."));
+        if (this.photoReader == null || this.session == null || !this.sessionReady || this.cameraDevice == null) {
+            // The session is being rebuilt, which is normal for a moment after a large still or a
+            // camera switch. Wait for it rather than count a failure he would hear as an error.
+            this.photoBusy = false;
+            if (this.shotTries < 4) {
+                this.shotTries++;
+                this.ui.postDelayed(new java.lang.Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(mustBeTightRetry);
+                    }
+                }, 350L);
+            } else {
+                this.shotTries = 0;
+                say(com.instinct.videorecorder.Lang.tr("Photo mode is still starting. One moment."));
+            }
             return;
         }
+        this.shotTries = 0;
         long now = android.os.SystemClock.uptimeMillis();
         if (now - this.lastPhotoAt < 1200L) {
             return;
@@ -3280,6 +3305,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             captureHighRes();
             return;
         }
+        this.shotLiveLuma = this.curBoxLuma;
         this.shotBoxX = this.curBoxX;
         this.shotBoxY = this.curBoxY;
         this.shotBoxW = this.curBoxW;
@@ -3519,6 +3545,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastPhotoName = name;
         this.lastPhotoFile = file;
+        this.lastPhotoDims = width + "x" + height + ", " + data.length + " bytes";
         java.lang.String problems = checkPhoto(file);
         java.lang.String fact = name + ": across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height, " + this.photoNumbers;
         if (problems.length() > 0) {
@@ -3603,6 +3630,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             double boxY = this.shotBoxY;
             double boxW = this.shotBoxW;
             double boxH = this.shotBoxH;
+            boolean stillPortrait = bh > bw;
+            boolean framePortrait = this.previewHeight > this.previewWidth;
+            if (stillPortrait != framePortrait) {
+                // The still was written the other way round from the frame the guidance judged, so
+                // the box has to be rotated onto it. 90 and 270 give the two possible ways.
+                if (this.previewRotation == 90) {
+                    double nx = 1.0d - (boxY + boxH);
+                    double ny = boxX;
+                    boxX = nx;
+                    boxY = ny;
+                } else {
+                    double nx2 = boxY;
+                    double ny2 = 1.0d - (boxX + boxW);
+                    boxX = nx2;
+                    boxY = ny2;
+                }
+                double nw = boxH;
+                boxH = boxW;
+                boxW = nw;
+                this.mapUsed = "rotated onto a portrait still";
+            } else {
+                this.mapUsed = "plain";
+            }
             double stillAspect = ((double) bw) / ((double) bh);
             double frameAspect = (this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : stillAspect;
             if (frameAspect > 0.0d && java.lang.Math.abs(stillAspect - frameAspect) > 0.01d * frameAspect) {
@@ -3667,6 +3717,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
             int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
             int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
+            boolean faceInStill = this.shotBoxW > 0.03d && this.shotBoxH > 0.03d && faceN > 0;
             int faceMean = faceN > 0 ? (int) (faceSum / faceN) : mean;
             boolean edgeFace = this.shotBoxX < 0.06d || this.shotBoxY < 0.06d || (this.shotBoxX + this.shotBoxW) > 0.94d || (this.shotBoxY + this.shotBoxH) > 0.94d;
 
@@ -3680,6 +3731,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             java.lang.String problems = "";
             if (mean < 25 || darkFrac > 0.85d) {
                 problems = com.instinct.videorecorder.Lang.tr("The photo is almost black. Something may be covering the camera, or it is too dark.");
+            } else if (!faceInStill) {
+                // Different fact, different words. A missing face says nothing about the light.
+                problems = com.instinct.videorecorder.Lang.tr("No face was found in the photo, so the light on your face could not be checked. Take it again with your face in the middle of the picture.");
+            } else if (faceMean < 80 && this.shotLiveLuma > 95) {
+                // The still and the live frame disagree about the same face, so the region was not
+                // measured where it should be. Say nothing about the light rather than mislead him.
+                this.photoNumbers = this.photoNumbers + ", still and live disagreed on the face light so no verdict was given";
             } else if (faceMean < 80) {
                 // The same 80 and 95 lines the live dark warning uses, measured on his face in the
                 // still rather than on the whole frame, where one bright window lifts the average.
@@ -3776,7 +3834,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.shotDistCm > 0.0d) {
             sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
         }
-        sb.append(com.instinct.videorecorder.Lang.tr("Faces ")).append(this.shotFaces).append(". ");
+        if (this.shotFaces > 0) {
+            sb.append(com.instinct.videorecorder.Lang.tr("Faces ")).append(this.shotFaces).append(". ");
+        } else {
+            sb.append(com.instinct.videorecorder.Lang.tr("No face in the photo. "));
+        }
         if (problems.length() > 0) {
             sb.append(problems);
         } else {
@@ -4790,6 +4852,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         final boolean centreLatched = has && this.centreLatch.step(bx, by, bwd, bhd, has);
         final boolean centreTight = has && this.centreLatch.tight();
         if (has) {
+            this.curBoxLuma = boxLuma;
             this.curDx = (bx + (bwd / 2.0d)) - 0.5d;
             this.curDy = (by + (bhd / 2.0d)) - com.instinct.videorecorder.Guide.TARGET_Y;
             this.curBoxX = bx;
