@@ -198,6 +198,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int lastBoxPxH = 0;
     private long lastBoxAt = 0;
     private volatile long lastMinGapMs = 120;
+    private long allocDetSum;
+    private long allocMeshSum;
+    private long allocSegSum;
+    private long allocRestSum;
+    private int allocFrames;
+    private long prevFrameArrivalMs;
+    private long worstGapCameraMs = -1;
     private byte[] frameBufA;
     private byte[] frameBufB;
     private boolean frameBufFlip;
@@ -1434,7 +1441,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", dropped by the rate limit ").append(this.gapDrops).append(" times, the loop was allowed to start one every ").append(this.lastMinGapMs).append(" ms at that moment, 60 ms while a face is tracked")
                 .append(", average wait before an analysis started ").append(this.taskCount <= 0 ? "unknown" : (this.queueWaitSum / this.taskCount) + " ms")
                 .append(", average time on the analysis thread ").append(this.taskCount <= 0 ? "unknown" : (this.taskSum / this.taskCount) + " ms")
-                .append(", longest gap between starts ").append(this.longestGapMs).append(" ms\n");
+                .append(", longest gap between starts ").append(this.longestGapMs).append(" ms")
+                .append(", and the camera frame that started it arrived ").append(this.worstGapCameraMs < 0L ? "unknown" : this.worstGapCameraMs + " ms after the one before it").append("\n");
         sb.append("Frame budget: whole frame ").append(this.lastRestMs >= 0 ? this.lastRestMs + " ms on the last one" : "unknown")
                 .append(", ").append(this.analyseAverage() < 0 ? "unknown" : this.analyseAverage() + " ms average")
                 .append(", brightness and detector ").append(this.lastDetBlockMs < 0 ? "unknown" : this.lastDetBlockMs + " ms")
@@ -1447,6 +1455,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", light check last call ").append(this.segMs).append(" ms")
                 .append(", light checks skipped because one was still running ").append(this.segSkippedBusy)
                 .append(", camera ").append(this.previewWidth).append(" by ").append(this.previewHeight).append("\n");
+        sb.append("Allocation by stage, over ").append(this.allocFrames).append(" analysed frames: brightness and detector ").append(this.allocFrames <= 0 ? "unknown" : kb(this.allocDetSum / this.allocFrames)).append(", landmarker ").append(this.allocFrames <= 0 ? "unknown" : kb(this.allocMeshSum / this.allocFrames)).append(", light check handoff ").append(this.allocFrames <= 0 ? "unknown" : kb(this.allocSegSum / this.allocFrames)).append(", guidance and everything else ").append(this.allocFrames <= 0 ? "unknown" : kb(this.allocRestSum / this.allocFrames)).append(" per analysed frame. The counter is for the whole app, so work on the other threads lands in the last figure\n");
         sb.append("Garbage collection since the app started: ").append(gcStat("art.gc.gc-count")).append(" collections taking ").append(gcStat("art.gc.gc-time")).append(" ms in total, of which blocking ").append(gcStat("art.gc.blocking-gc-count")).append(" taking ").append(gcStat("art.gc.blocking-gc-time")).append(" ms, bytes allocated ").append(gcStat("art.gc.bytes-allocated")).append("\n");
         sb.append("Camera: ").append(java.lang.Math.round((i / 3.0d) * 10.0d) / 10.0d).append(" frames a second now, ").append(this.framesTotal).append(" since the camera opened, last frame ").append(this.lastFrameMs == 0 ? "never" : ageMs(uptimeMillis, this.lastFrameMs) + " ms ago").append("\n");
         java.lang.String str3 = "yes";
@@ -2373,6 +2382,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     /* JADX INFO: Access modifiers changed from: private */
     public void handleFrame(byte[] bArr, final int i, final int i2) {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        long cameraInterval = this.prevFrameArrivalMs == 0L ? 0L : uptimeMillis - this.prevFrameArrivalMs;
+        this.prevFrameArrivalMs = uptimeMillis;
         this.lastFrameMs = uptimeMillis;
         long[] jArr = this.frameTimes;
         int i3 = this.frameTimeIdx;
@@ -2389,6 +2400,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         long sinceLast = this.lastDetectAt == 0L ? 1000L : uptimeMillis2 - this.lastDetectAt;
         if (sinceLast > this.longestGapMs && this.lastDetectAt != 0L) {
             this.longestGapMs = sinceLast;
+            this.worstGapCameraMs = cameraInterval;
         }
         double rateNow = analyseRate(uptimeMillis2);
         // He asked for the loop to keep running at the detector's own speed while a face is
@@ -2436,6 +2448,27 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * never overwritten. The bytes the analysis sees are exactly the same as before; only the
      * allocation is gone.
      */
+    /**
+     * Bytes this app has allocated since it started, or -1 when the counter cannot be read.
+     *
+     * The counter is for the whole process, so anything allocated on the camera thread, the
+     * light check thread or the UI thread between two samples lands in whichever stage was being
+     * measured. It is still the only way to tell our own small objects from the buffers the
+     * detectors allocate, and the difference is two orders of magnitude.
+     */
+    private static long allocBytes() {
+        try {
+            java.lang.String s = android.os.Debug.getRuntimeStat("art.gc.bytes-allocated");
+            return s == null ? -1L : java.lang.Long.parseLong(s.trim());
+        } catch (java.lang.Throwable th) {
+            return -1L;
+        }
+    }
+
+    private static String kb(long bytes) {
+        return (bytes / 1024L) + " KB";
+    }
+
     private byte[] spareFrame(byte[] bArr) {
         byte[] spare = this.frameBufFlip ? this.frameBufB : this.frameBufA;
         if (spare == null || spare.length != bArr.length) {
@@ -2532,6 +2565,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.analyseIdx++;
         }
         long t0 = android.os.SystemClock.uptimeMillis();
+        long alloc0 = allocBytes();
         java.util.List<com.instinct.videorecorder.Tracker.Det> dets = null;
         int[] bright = null;
         int bw = 0;
@@ -2572,6 +2606,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 bh = mlkitNow.lastH;
             }
         }
+        long allocAfterDet = allocBytes();
         if (dets == null && !skippedDetect && mpFace != null && mpFace.ready && !this.mpBroken) {
             try {
                 dets = mpFace.detect(bArr, i, i2, i3);
@@ -2673,6 +2708,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 this.worstMeshBlockMs = this.lastMeshBlockMs;
             }
         }
+        long allocAfterMesh = allocBytes();
         long segStartedAt = android.os.SystemClock.uptimeMillis();
         com.instinct.videorecorder.MpSeg segModel = this.seg;
         if (segModel != null && segModel.ready && !this.segBroken && bright != null && bw > 0 && bh > 0 && frameNo % 3 == 0) {
@@ -2698,7 +2734,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastSegBlockMs = android.os.SystemClock.uptimeMillis() - segStartedAt;
         this.lastLuma = bright != null ? meanLuma(bright) : 0;
+        long allocAfterSeg = allocBytes();
         this.lastRestMs = android.os.SystemClock.uptimeMillis() - uptimeMillis;
+        if (alloc0 >= 0L && allocAfterDet >= 0L && allocAfterMesh >= 0L && allocAfterSeg >= 0L) {
+            long allocEnd = allocBytes();
+            if (allocEnd >= 0L) {
+                this.allocDetSum += allocAfterDet - alloc0;
+                this.allocMeshSum += allocAfterMesh - allocAfterDet;
+                this.allocSegSum += allocAfterSeg - allocAfterMesh;
+                this.allocRestSum += allocEnd - allocAfterSeg;
+                this.allocFrames++;
+            }
+        }
         if (this.lastRestMs > this.worstRestMs) {
             this.worstRestMs = this.lastRestMs;
         }
