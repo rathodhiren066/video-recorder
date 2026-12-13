@@ -197,6 +197,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int lastBoxPxW = 0;
     private int lastBoxPxH = 0;
     private long lastBoxAt = 0;
+    private volatile long lastMinGapMs = 120;
     private byte[] frameBufA;
     private byte[] frameBufB;
     private boolean frameBufFlip;
@@ -1430,7 +1431,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(rateWords(rateOver(this.finishTimes, this.finishIdx, uptimeMillis))).append(" finished a second, camera delivering ")
                 .append(rateWords(rateOver(this.frameTimes, this.frameTimeIdx, uptimeMillis))).append(" a second")
                 .append(", dropped because the last analysis was still running ").append(this.busyDrops).append(" times")
-                .append(", dropped by the rate limit ").append(this.gapDrops).append(" times")
+                .append(", dropped by the rate limit ").append(this.gapDrops).append(" times, the loop was allowed to start one every ").append(this.lastMinGapMs).append(" ms at that moment, 60 ms while a face is tracked")
                 .append(", average wait before an analysis started ").append(this.taskCount <= 0 ? "unknown" : (this.queueWaitSum / this.taskCount) + " ms")
                 .append(", average time on the analysis thread ").append(this.taskCount <= 0 ? "unknown" : (this.taskSum / this.taskCount) + " ms")
                 .append(", longest gap between starts ").append(this.longestGapMs).append(" ms\n");
@@ -2390,7 +2391,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.longestGapMs = sinceLast;
         }
         double rateNow = analyseRate(uptimeMillis2);
-        long minGap = rateNow < 6.5d ? 60L : 120L;
+        // He asked for the loop to keep running at the detector's own speed while a face is
+        // tracked: about fifteen analyses a second instead of eight, and he accepted the heat and
+        // the battery cost of that in so many words. The 120 ms gap stays as the fallback when
+        // there is no track to keep, so an idle camera does not burn power for nothing. Nothing
+        // else changes: every analysed frame still runs the detector and still recomputes the
+        // guidance and the tone, so the no-face rule and the instant stop are untouched.
+        long minGap = this.tracker.isLocked() ? 60L : (rateNow < 6.5d ? 60L : 120L);
+        this.lastMinGapMs = minGap;
         if (sinceLast < minGap) {
             this.gapDrops++;
             return;
