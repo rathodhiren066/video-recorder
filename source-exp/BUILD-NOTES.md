@@ -305,3 +305,16 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   centre band), then the usual detail. The shared report is cut at a line boundary at 4000 characters
   with a note, and "Send full diagnostic report" shares the uncapped one.
 - Only the last three photo entries are printed in the report, to keep the answers inside the cap.
+
+## 8.6-mlkit (versionCode 70) - the still's shape, the face-region dark check, and honest SCO
+
+- Still size now prefers the largest JPEG whose shape matches the analysis stream within one per
+  cent, so the face box maps onto the right pixels and he gets a 4:3 photo at full size instead of
+  a 2.16:1 2.5 MP one. The JPEG sizes the camera offers are logged and printed in the report.
+- Post-shot dark check judges the FACE REGION of the still at the same 80 and 95 lines the live
+  dark warning uses, instead of a whole-frame average that a bright window lifts. His 53-reading
+  photo now says "too dark" instead of "No problem found".
+- SCO: the report no longer claims stereo on a mono link. It says the pan is not possible on this
+  route, and he hears one line the first time, explaining why and that wired earphones give the side.
+- Photo result text: no plus sign next to a direction word ("2.6% left of centre", not "+2.6%").
+- The photo result block is photo mode only; in video mode it is not on screen at all.

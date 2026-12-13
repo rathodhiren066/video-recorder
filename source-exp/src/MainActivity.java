@@ -180,6 +180,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     // app plays exactly what it played before this build.
     private android.media.AudioTrack offTrackStereo;
     private volatile boolean stereoBroken;
+    private int earphoneTypeCode = -1;
+    private java.lang.String jpegSizeList = "";
+    private boolean monoSaid;
+    private boolean monoRoute() {
+        return this.earphoneTypeCode == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO;
+    }
     private int stereoFailures;
     private float lastPan;
     private boolean offBroken;
@@ -337,6 +343,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         public void run() {
             try {
                 com.instinct.videorecorder.MainActivity.this.checkTilt(android.os.SystemClock.uptimeMillis());
+                com.instinct.videorecorder.MainActivity.this.checkMonoRoute();
                 com.instinct.videorecorder.MainActivity.this.maybeSummarise();
             } catch (java.lang.Throwable th) {
             }
@@ -833,6 +840,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
                     this.headphonesSeen = true;
                     this.earphoneType = earphoneName(type);
+                    this.earphoneTypeCode = type;
                     return true;
                 }
             }
@@ -1875,7 +1883,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         // Answers first: a report that gets cut in transit must cost us detail, not answers.
         sb.append("ANSWERS FIRST\n");
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
-        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo ").append(this.stereoBroken ? "off after a failure" : (headphonesOn() ? "on" : "idle, no earphones")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(", failures ").append(this.stereoFailures).append("\n");
+        boolean phones = headphonesOn();
+        sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo ").append(this.stereoBroken ? "off after a failure" : (!phones ? "idle, no earphones" : (monoRoute() ? "NOT POSSIBLE, this route is a mono SCO link so the pan cannot arrive as two ears" : "on"))).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(", failures ").append(this.stereoFailures).append("\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
@@ -1884,6 +1893,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
         sb.append("Centre now: ").append(this.centredNow ? "inside the band" : "outside the band").append(", across ").append(pct(this.curDx)).append(", down ").append(pct(this.curDy)).append(", entries ").append(this.centredEntries).append(", tone ").append(this.centredTones).append(", off blips ").append(this.offCueBlips).append(", dark warning ").append(this.darkState ? "on" : "off").append("\n");
         sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
+        sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append(", chosen ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append("\n");
         sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
@@ -2840,10 +2850,25 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.sensorOrientation = num2 == null ? 90 : num2.intValue();
             android.hardware.camera2.params.StreamConfigurationMap streamMap = (android.hardware.camera2.params.StreamConfigurationMap) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             this.streamMap = streamMap;
-            this.photoSize = choosePhotoSize(streamMap, 0);
             android.util.Size chooseReaderSize = chooseReaderSize(streamMap);
             this.previewWidth = chooseReaderSize.getWidth();
             this.previewHeight = chooseReaderSize.getHeight();
+            // The still has to have the same shape as the frame the guidance judges, or the face
+            // box cannot be mapped onto it and the light check measures the wrong region.
+            this.photoSize = choosePhotoSize(streamMap, 0);
+            if (this.jpegSizeList.length() == 0) {
+                try {
+                    android.util.Size[] all = streamMap.getOutputSizes(256);
+                    java.lang.StringBuilder list = new java.lang.StringBuilder();
+                    for (int si = 0; si < all.length; si++) {
+                        list.append(all[si].getWidth()).append("x").append(all[si].getHeight()).append(" ");
+                    }
+                    this.jpegSizeList = list.toString().trim();
+                    logEvent("JPEG sizes the camera offers: " + this.jpegSizeList);
+                } catch (java.lang.Throwable th) {
+                    this.jpegSizeList = "could not be read";
+                }
+            }
             int i2 = this.prefs.getInt(this.facing == 1 ? "rot_front" : "rot_back", -1);
             this.previewRotation = (i2 < 0 || i2 % 90 != 0) ? frameRotation() : i2;
             if (i2 >= 0 && i2 % 90 == 0) {
@@ -3091,6 +3116,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /** The largest still the camera offers, or the largest under maxLongEdge when falling back. */
+    /**
+     * The largest still that has the same shape as the frame the guidance judges.
+     *
+     * His 8.5 report showed a 2336x1080 still, which is 2.16 to 1 against the 4:3 analysis frame:
+     * the face box then maps onto the wrong pixels and the light check measures somewhere that is
+     * not his face, and he gets 2.5 megapixels when his camera offers far more. Shape first, then
+     * size; a differently shaped size is used only when the camera offers nothing else.
+     */
     private android.util.Size choosePhotoSize(android.hardware.camera2.params.StreamConfigurationMap map, int maxLongEdge) {
         if (map == null) {
             return null;
@@ -3103,20 +3136,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (sizes == null || sizes.length == 0) {
             return null;
         }
-        android.util.Size best = null;
-        long bestPixels = 0L;
+        double target = (this.previewWidth > 0 && this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : 0.0d;
+        android.util.Size bestSame = null;
+        long bestSamePixels = 0L;
+        android.util.Size bestAny = null;
+        long bestAnyPixels = 0L;
         for (int i = 0; i < sizes.length; i++) {
             android.util.Size size = sizes[i];
             if (maxLongEdge > 0 && java.lang.Math.max(size.getWidth(), size.getHeight()) > maxLongEdge) {
                 continue;
             }
             long pixels = ((long) size.getWidth()) * ((long) size.getHeight());
-            if (pixels > bestPixels) {
-                bestPixels = pixels;
-                best = size;
+            if (pixels > bestAnyPixels) {
+                bestAnyPixels = pixels;
+                bestAny = size;
+            }
+            if (target > 0.0d) {
+                double aspect = ((double) size.getWidth()) / ((double) size.getHeight());
+                if (java.lang.Math.abs(aspect - target) <= 0.01d * target && pixels > bestSamePixels) {
+                    bestSamePixels = pixels;
+                    bestSame = size;
+                }
             }
         }
-        return best != null ? best : (sizes.length > 0 ? sizes[0] : null);
+        if (bestSame != null) {
+            return bestSame;
+        }
+        return bestAny != null ? bestAny : sizes[0];
     }
 
     private void shrinkPhotoSize() {
@@ -3411,11 +3457,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
             long rightN = 0L;
             long gradSum = 0L;
             long gradN = 0L;
+            long faceSum = 0L;
+            long faceN = 0L;
             int midY = (y0 + y1) / 2;
             int midX = (x0 + x1) / 2;
             for (int y = y0; y < y1; y += 2) {
                 for (int x = x0; x < x1; x += 2) {
                     int l = lumaOf(px[(y * bw) + x]);
+                    faceSum += l;
+                    faceN++;
                     if (y < midY) {
                         topSum += l;
                         topN++;
@@ -3441,9 +3491,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
             int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
             int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
+            int faceMean = faceN > 0 ? (int) (faceSum / faceN) : mean;
             boolean edgeFace = this.shotBoxX < 0.06d || this.shotBoxY < 0.06d || (this.shotBoxX + this.shotBoxW) > 0.94d || (this.shotBoxY + this.shotBoxH) > 0.94d;
 
-            this.photoNumbers = "brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
+            this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
                     + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right
                     + ", sharpness " + sharp + " (numbers only, no verdict yet)"
                     + ", faces " + this.shotFaces + (edgeFace ? " one at the edge" : "")
@@ -3453,6 +3504,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             java.lang.String problems = "";
             if (mean < 25 || darkFrac > 0.85d) {
                 problems = com.instinct.videorecorder.Lang.tr("The photo is almost black. Something may be covering the camera, or it is too dark.");
+            } else if (faceMean < 80) {
+                // The same 80 and 95 lines the live dark warning uses, measured on his face in the
+                // still rather than on the whole frame, where one bright window lifts the average.
+                problems = com.instinct.videorecorder.Lang.tr("The photo is too dark. Your face is barely lit. Turn on a light, or move near a window.");
             } else if (brightFrac > 0.45d) {
                 problems = com.instinct.videorecorder.Lang.tr("The photo is washed out. The light is too strong.");
             } else {
@@ -3535,11 +3590,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (java.lang.Math.abs(this.lastShotDx) < 0.01d) {
             sb.append(com.instinct.videorecorder.Lang.tr("Face in the centre. "));
         } else {
-            sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(pct(java.lang.Math.abs(this.lastShotDx)))
+            sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDx)))
               .append(com.instinct.videorecorder.Lang.tr(this.lastShotDx > 0.0d ? " right of centre. " : " left of centre. "));
         }
         if (java.lang.Math.abs(this.lastShotDy) >= 0.01d) {
-            sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(pct(java.lang.Math.abs(this.lastShotDy)))
+            sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDy)))
               .append(com.instinct.videorecorder.Lang.tr(this.lastShotDy > 0.0d ? " below the middle. " : " above the middle. "));
         }
         if (this.shotDistCm > 0.0d) {
@@ -3811,6 +3866,19 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
+    /** Says once, in his language, why the tone has no side on a Bluetooth call link. */
+    private void checkMonoRoute() {
+        if (this.monoSaid || this.appPaused || this.finished) {
+            return;
+        }
+        if (!headphonesOn() || !monoRoute()) {
+            return;
+        }
+        this.monoSaid = true;
+        say(com.instinct.videorecorder.Lang.tr("Your earphones are on the Bluetooth call link, which carries one channel, so the tone cannot come from one side. Wired earphones will give you the side."));
+        logEvent("mono route explained to him: " + this.earphoneType);
+    }
+
     private void applyLoud() {
         try {
             android.media.AudioManager audio = (android.media.AudioManager) getSystemService("audio");
@@ -3922,6 +3990,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /** A small signed percentage, for the report only. */
+    private static java.lang.String unsignedPct(double fraction) {
+        return java.lang.Math.round(java.lang.Math.abs(fraction) * 1000.0d) / 10.0d + "%";
+    }
+
     private static java.lang.String pct(double fraction) {
         java.lang.String sign = fraction < 0.0d ? "-" : "+";
         return sign + java.lang.Math.round(java.lang.Math.abs(fraction) * 1000.0d) / 10.0d + "%";
@@ -5210,6 +5282,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.btnSharePhoto != null) {
             this.btnSharePhoto.setVisibility(photo ? 0 : 8);
             this.btnSharePhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.shotResultView != null) {
+            this.shotResultView.setVisibility(photo ? 0 : 8);
         }
         if (this.btnAnotherPhoto != null) {
             this.btnAnotherPhoto.setVisibility(photo ? 0 : 8);

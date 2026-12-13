@@ -44,6 +44,12 @@ public final class Lang {
     }
 
     static {
+        p("Your earphones are on the Bluetooth call link, which carries one channel, so the tone cannot come from one side. Wired earphones will give you the side.",
+          "आपके ईयरफोन ब्लूटूथ कॉल लिंक पर हैं, जो एक ही चैनल देता है, इसलिए सुर एक तरफ से नहीं आ सकती। तार वाले ईयरफोन से आपको साइड मिलेगी।",
+          "તમારા ઇયરફોન બ્લૂટૂથ કૉલ લિંક પર છે, જે એક જ ચેનલ આપે છે, તેથી સૂર એક બાજુથી આવી શકતો નથી. તારવાળા ઇયરફોન સાથે તમને બાજુ મળશે.");
+        p("The photo is too dark. Your face is barely lit. Turn on a light, or move near a window.",
+          "फोटो बहुत अंधेरी है। आपका चेहरा मुश्किल से दिख रहा है। लाइट जलाएँ, या खिड़की के पास जाएँ।",
+          "ફોટો બહુ અંધારો છે. તમારો ચહેરો ભાગ્યે જ દેખાય છે. લાઇટ ચાલુ કરો, અથવા બારી પાસે જાઓ.");
         p("Send full diagnostic report",
           "पूरी जाँच रिपोर्ट भेजें",
           "પૂરો તપાસ રિપોર્ટ મોકલો");
