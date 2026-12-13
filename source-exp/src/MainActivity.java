@@ -186,6 +186,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.util.Size highResSize;
     private android.media.ImageReader highResReader;
     private volatile boolean highResPending;
+    // The large still is tried in order: biggest 4:3 first, then the next size, then the same
+    // sizes again with the preview in the session. One refusal costs one attempt, not the feature.
+    private android.util.Size[] highResCandidates;
+    private int highResCandidate;
+    private boolean highResWithPreview;
+    private volatile String highResTried = "";
     private long highResStartedAt;
     private volatile boolean highResBroken;
     private volatile boolean lastShotHighRes;
@@ -227,6 +233,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private boolean lastSpokenCentred;
     private int speechCutOnFlip;
+    // The centre word is spoken with the tone and protected for a moment, so nothing can cut it.
+    private volatile long centreWordUntil;
+    private volatile int centreWordsSpoken;
+    private volatile int centreWordsProtected;
     private int summarySkippedBusy;
     private int summaryInterrupts;
     private java.lang.String heldSpeakKey = "";
@@ -846,6 +856,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             playShortChime();
         }
+        // The word goes out with the tone, in the same breath. Before this it was only ever
+        // said inside the guidance line, and the state change stopped that line before he
+        // heard it, which is the bug he called out. Now the word is its own utterance and it
+        // is protected for a moment, so no state change and no summary can cut it.
+        this.centreWordUntil = android.os.SystemClock.uptimeMillis() + 1600L;
+        this.centreWordsSpoken++;
+        speak(com.instinct.videorecorder.Lang.tr("Centred."), true);
     }
 
     /**
@@ -1958,6 +1975,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
         sb.append("Move tone: centred ").append(660).append(" Hz steady, off-centre ").append(220).append(" Hz blip, both mono so any route or speaker carries them, no panning anywhere\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
+        sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
@@ -1969,6 +1987,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("High resolution JPEG sizes: ").append(this.highResList.length() > 0 ? this.highResList : "not read yet").append("\n");
         sb.append("Face mapping on the still: ").append(this.mapUsed).append(", live face light at the shot ").append(this.shotLiveLuma).append("\n");
         sb.append("Last photo written: ").append(this.lastPhotoDims).append(", via ").append(this.lastShotHighRes ? "the large still" : "the ordinary capture").append("\n");
+        sb.append("Large still attempts this session: ").append(this.highResTried.length() == 0 ? "none yet" : this.highResTried).append("\n");
         sb.append("Large still size: ").append(this.highResSize == null ? "none offered by the camera" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append(", path ").append(this.highResBroken ? "given up for this session after a failure" : "in use").append("\n");
         sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
         sb.append("Flashlight: ").append(!this.flashAvailable ? "this camera has no flash" : (this.flashAuto ? "auto, fires when the light is under 80" : "off"))
@@ -2597,7 +2616,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * now.
      */
     private void cutSpeechForNewState() {
-        if (android.os.SystemClock.uptimeMillis() < this.diagnosticUntil) {
+        long nowCut = android.os.SystemClock.uptimeMillis();
+        if (nowCut < this.diagnosticUntil) {
+            return;
+        }
+        if (nowCut < this.centreWordUntil) {
+            // The centre word is still being said. Cutting it is the bug he reported.
+            this.centreWordsProtected++;
             return;
         }
         try {
@@ -2628,30 +2653,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (now < this.quietUntil) {
             return;
         }
-        java.lang.String key = this.lastVerdictKey;
-        if (!com.instinct.videorecorder.Talk.summaryWanted(key)) {
-            return;
-        }
-        // Stable for two seconds, and not said for ten: then it is his turn, not the guidance's.
-        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
-            return;
-        }
-        if (key.equals(this.summaryKey) && now - this.summaryAt < 10000L) {
-            return;
-        }
-        this.summaryKey = key;
+        // The automatic status is gone. He said it disturbed him for no reason while he was
+        // framing a shot, and he wants it only when he presses "What does the camera see?".
+        // This method now does one thing only: it lets a queued line out when the voice is free.
+        // The button speaks the status itself, through speakDiagnostics.
+        this.summaryKey = this.lastVerdictKey;
         this.summaryAt = now;
-        this.lastSummary = this.settleSummary();
-        // A summary is a position statement. Queued, it would be spoken seconds later about a
-        // state he has already left, which is exactly the contradiction he reported. So it is
-        // never queued: it is spoken now, and it is allowed to interrupt a guidance line, because
-        // the sentence that says where he stands is worth more than the line it replaces.
-        if (this.speechBusy(now)) {
-            this.summaryInterrupts++;
-            speak(this.lastSummary, true);
-        } else {
-            speak(this.lastSummary, false);
-        }
     }
 
     private void speak(java.lang.String str, boolean z) {
@@ -2958,6 +2965,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             // Recomputed on every camera open, not just the first: the front and back cameras
             // offer different lists, and a stale size from the other lens would be refused.
             this.highResSize = chooseHighResSize(streamMap);
+            this.highResCandidates = highResCandidateList(streamMap);
+            this.highResCandidate = 0;
+            this.highResWithPreview = false;
             if (this.jpegSizeList.length() == 0) {
                 try {
                     android.util.Size[] all = streamMap.getOutputSizes(256);
@@ -3302,6 +3312,61 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return bestAny;
         }
         return sizes[0];
+    }
+
+    /**
+     * The large still sizes to try, best first: the 4:3 ones biggest first, then the rest.
+     *
+     * A camera can advertise a size and still refuse a session for it. His front camera did
+     * exactly that with 4128x3096, and the first refusal used to end the large still for the
+     * whole session. Now one refusal costs one attempt and the next size is tried.
+     */
+    private android.util.Size[] highResCandidateList(android.hardware.camera2.params.StreamConfigurationMap map) {
+        if (map == null) {
+            return new android.util.Size[0];
+        }
+        android.util.Size[] all = null;
+        try {
+            all = map.getHighResolutionOutputSizes(256);
+        } catch (java.lang.Throwable th) {
+        }
+        if (all == null || all.length == 0) {
+            return new android.util.Size[0];
+        }
+        android.util.Size[] order = new android.util.Size[all.length];
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < all.length; i++) {
+                double aspect = ((double) all[i].getWidth()) / ((double) all[i].getHeight());
+                boolean isFourThree = java.lang.Math.abs(aspect - 1.3333d) <= 0.03d;
+                if ((pass == 0) == isFourThree) {
+                    order[n] = all[i];
+                    n++;
+                }
+            }
+        }
+        // Biggest first inside each group.
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                double ai = ((double) order[i].getWidth()) / ((double) order[i].getHeight());
+                double aj = ((double) order[j].getWidth()) / ((double) order[j].getHeight());
+                boolean si = java.lang.Math.abs(ai - 1.3333d) <= 0.03d;
+                boolean sj = java.lang.Math.abs(aj - 1.3333d) <= 0.03d;
+                long pi = ((long) order[i].getWidth()) * order[i].getHeight();
+                long pj = ((long) order[j].getWidth()) * order[j].getHeight();
+                if (si == sj && pj > pi) {
+                    android.util.Size tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                }
+            }
+        }
+        int keep = java.lang.Math.min(3, n);
+        android.util.Size[] out = new android.util.Size[keep];
+        for (int i = 0; i < keep; i++) {
+            out[i] = order[i];
+        }
+        return out;
     }
 
     /**
@@ -3710,13 +3775,37 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             this.sessionReady = false;
             closeHighResReader();
-            this.highResReader = android.media.ImageReader.newInstance(this.highResSize.getWidth(), this.highResSize.getHeight(), 256, 2);
+            if (this.highResCandidates == null || this.highResCandidates.length == 0) {
+                highResFailed("the camera offers no large still size");
+                return;
+            }
+            if (this.highResCandidate >= this.highResCandidates.length) {
+                highResFailed("every large size was refused");
+                return;
+            }
+            android.util.Size target = this.highResCandidates[this.highResCandidate];
+            this.highResSize = target;
+            this.highResTried = this.highResTried.length() == 0 ? (target + (this.highResWithPreview ? " with preview" : " alone"))
+                    : (this.highResTried + ", " + target + (this.highResWithPreview ? " with preview" : " alone"));
+            this.highResReader = android.media.ImageReader.newInstance(target.getWidth(), target.getHeight(), 256, 2);
             this.highResReader.setOnImageAvailableListener(this.highResListener, bgHandler());
             java.util.ArrayList arrayList = new java.util.ArrayList();
             arrayList.add(this.highResReader.getSurface());
+            if (this.highResWithPreview && this.holder != null) {
+                arrayList.add(this.holder.getSurface());
+            }
             this.cameraDevice.createCaptureSession(arrayList, new android.hardware.camera2.CameraCaptureSession.StateCallback() {
                 @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
                 public void onConfigured(android.hardware.camera2.CameraCaptureSession session) {
+                    if (com.instinct.videorecorder.MainActivity.this.highResReader == null) {
+                        // The attempt was already given up (the six second watchdog, or a newer
+                        // press). Close this session rather than capture into nothing.
+                        try {
+                            session.close();
+                        } catch (java.lang.Throwable thStale) {
+                        }
+                        return;
+                    }
                     try {
                         com.instinct.videorecorder.MainActivity.this.session = session;
                         com.instinct.videorecorder.MainActivity.this.sessionReady = true;
@@ -3749,18 +3838,42 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         com.instinct.videorecorder.MainActivity.this.playShutter();
                         com.instinct.videorecorder.MainActivity.this.logEvent("high resolution capture at " + com.instinct.videorecorder.MainActivity.this.highResSize);
                     } catch (java.lang.Throwable th4) {
-                        com.instinct.videorecorder.MainActivity.this.highResFailed("capture request failed: " + th4);
+                        com.instinct.videorecorder.MainActivity.this.highResAdvance("capture request failed: " + th4);
                     }
                 }
 
                 @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
                 public void onConfigureFailed(android.hardware.camera2.CameraCaptureSession session) {
-                    com.instinct.videorecorder.MainActivity.this.highResFailed("session refused the large still");
+                    com.instinct.videorecorder.MainActivity.this.highResAdvance("session refused the large still");
                 }
             }, bgHandler());
         } catch (java.lang.Throwable th) {
-            highResFailed("could not start: " + th);
+            highResAdvance("could not start: " + th);
         }
+    }
+
+    /**
+     * One attempt at the large still failed. Try the same sizes again with the preview in the
+     * session, then the next size down, and only give the large still up when nothing is left.
+     */
+    private void highResAdvance(java.lang.String why) {
+        logEvent("large still attempt failed: " + why);
+        this.highResPending = false;
+        this.photoBusy = true;
+        closeHighResReader();
+        if (!this.highResWithPreview) {
+            // Some cameras will not configure a session carrying only the huge JPEG surface.
+            this.highResWithPreview = true;
+            this.highResCandidate = 0;
+            captureHighRes();
+            return;
+        }
+        this.highResCandidate++;
+        if (this.highResCandidates != null && this.highResCandidate < this.highResCandidates.length) {
+            captureHighRes();
+            return;
+        }
+        highResFailed("every large size was refused: " + why);
     }
 
     /** Anything wrong with the large still ends here: rebuild guidance, offer an ordinary photo. */
@@ -3803,7 +3916,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 // stage is counted so his report can name it.
                 com.instinct.videorecorder.MainActivity.this.failLargeSave++;
                 com.instinct.videorecorder.MainActivity.this.lastFailStage = "large still save";
-                com.instinct.videorecorder.MainActivity.this.highResFailed("the large photo could not be saved: " + th);
+                com.instinct.videorecorder.MainActivity.this.highResAdvance("the large photo could not be saved: " + th);
             } finally {
                 if (image != null) {
                     try {

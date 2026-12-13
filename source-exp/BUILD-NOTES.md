@@ -512,3 +512,27 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   changes have been seen, so the next report can confirm it.
 - Nothing else changed: recording light on both cameras, photo flashlight, per-stage failure counters,
   guidance wording, tones, thresholds, name, package id and signing key are 8.15's.
+
+## 8.17 (versionCode 82) - the front camera's large still, the periodic status, the centre word
+
+- Large still on the front camera. His 8.16 report showed the front camera advertising 4128x3096 and
+  then refusing the session for it, after which the whole large still was given up for the session and
+  he got a 1440x1080 photo. Three things changed: the advertised sizes are tried in order (the 4:3
+  ones biggest first, then the rest, three at most); every size is tried twice, first alone and then
+  with the preview surface in the session, because some cameras will not configure a session carrying
+  only the huge JPEG surface; and one refusal now costs one attempt instead of the feature. Only when
+  every size has been refused is the large still marked broken, with the same spoken line as before.
+  The report gains "Large still attempts this session" so his next report says exactly which sizes
+  were tried and which one wrote.
+- A stale session arriving after an attempt was given up now closes itself instead of capturing into a
+  reader that no longer exists.
+- The automatic status is gone. He said it disturbed him for no reason while framing a shot. Nothing
+  periodic is spoken now; the status is spoken only when he presses "What does the camera see?".
+- The centre word. It was never a separate utterance: "centred" only existed inside the guidance line,
+  and the state-change cut stopped that line before he heard it, which is why the tone fired 17 times
+  for 17 entries and the word was never heard. Entering the band now speaks "Centred." as its own
+  utterance at the same instant as the tone, and it is protected for 1.6 seconds so no state change and
+  no summary can cut it. The report gains "Centre word: said N times, protected from a cut N times".
+- Nothing else changed: sound routing on the media stream, the front camera reporting no flash, the
+  recording light, the photo flashlight, the per-stage failure counters, guidance wording, name,
+  package id and signing key.
