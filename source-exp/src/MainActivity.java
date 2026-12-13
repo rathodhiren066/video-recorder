@@ -111,6 +111,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private int shutterId = -1;
     private java.lang.String photoNumbers = "";
     private java.lang.String lastTakeFrames = "";
+    private volatile long touchQuietUntil;
+    private volatile boolean photoQuiet;
+    private boolean touchExploration;
+    private volatile boolean shotBacklit;
+    private java.lang.String lastLightWords = "";
     private volatile float deviceRoll;
     private volatile boolean deviceRollKnown;
     private long tiltBadSince;
@@ -1190,6 +1195,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.status.setTextSize(18.0f);
         this.status.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         this.status.setPadding(0, dp(8), 0, dp(8));
+        // The guidance is spoken by the app itself. This line is for a sighted helper, so TalkBack
+        // is kept off it: two voices reading the same sentence is the clash he reported.
+        try {
+            this.status.setAccessibilityLiveRegion(0);
+            this.status.setImportantForAccessibility(2);
+        } catch (java.lang.Throwable th) {
+        }
         linearLayout2.addView(this.status);
         android.widget.LinearLayout linearLayout3 = new android.widget.LinearLayout(this);
         this.recordPanel = linearLayout3;
@@ -1760,12 +1772,23 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    /**
+     * One voice: the app's own, whether or not TalkBack is on.
+     *
+     * He asked for this in so many words: the app speaks the guidance, TalkBack stops speaking it.
+     * TalkBack still reads the buttons and the controls, which is how he navigates; it is only the
+     * guidance that comes from here. The accessibility announcement is now the fallback for the
+     * one case where the app's own voice is not ready yet, never a second voice beside it.
+     */
     public void say(java.lang.String str) {
-        android.speech.tts.TextToSpeech textToSpeech;
         this.status.setText(str);
-        this.status.announceForAccessibility(str);
-        if (!this.talkBackOn && this.ttsReady && (textToSpeech = this.tts) != null) {
-            textToSpeech.speak(str, 0, null, "vr");
+        android.speech.tts.TextToSpeech textToSpeech = this.tts;
+        if (this.ttsReady && textToSpeech != null) {
+            this.utterSeq++;
+            this.lastSpeakChars = str.length();
+            textToSpeech.speak(str, 0, null, "vr" + this.utterSeq);
+        } else {
+            this.status.announceForAccessibility(str);
         }
         this.lastSayAt = android.os.SystemClock.uptimeMillis();
     }
@@ -1986,6 +2009,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append("Camera report button: last press ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append(", guidance speech held for 22 seconds after it so nothing can cut it\n");
         sb.append("Last take frames: ").append(this.lastTakeFrames == null ? "no take yet" : this.lastTakeFrames).append("\n");
+        sb.append("Guidance voice: the app's own engine only; accessibility announcements are used only while the engine is not ready. TalkBack is off the guidance line and still reads every button\n");
+        sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on, the app holds its own guidance while his fingers are on the screen" : "off").append("\n");
         sb.append("Move tone pan: earphones ").append(this.earphoneType == null ? "none" : this.earphoneType).append(", stereo panning ").append(this.stereoBroken ? "off after a failure, mono in use" : (headphonesOn() ? "on" : "idle, no earphones so the speaker path is unchanged")).append(", last pan ").append(java.lang.Math.round(this.lastPan * 100.0f) / 100.0f).append(" (-1 left, +1 right, 0 both ears), stereo failures ").append(this.stereoFailures).append("\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees, " + (this.tiltState == 1 ? "warning given" : "level enough") : "no sensor reading").append("\n");
         sb.append("Loud mode: ").append(this.loudMode ? "on, media volume held at maximum while the app is open" : "off").append("\n");
@@ -2300,7 +2325,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingSince = uptimeMillis;
             return;
         }
-        if (uptimeMillis - this.pendingSince < 150) {
+        // He asked for the guidance to arrive on the change, not after it: 60 ms is enough to
+        // reject a single bad frame and far short of the 150 ms that was here.
+        if (uptimeMillis - this.pendingSince < 60) {
             return;
         }
         this.lastGuideAt = uptimeMillis;
@@ -2327,6 +2354,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         boolean quiet = com.instinct.videorecorder.QuietDrift.nearCentre(previousKey) && com.instinct.videorecorder.QuietDrift.nearCentre(str);
         if (uptimeMillis < this.diagnosticUntil) {
             // The camera report is speaking. Guidance waits its turn instead of flushing it away.
+            quiet = true;
+        }
+        if (this.touchExploration && uptimeMillis < this.touchQuietUntil) {
+            // TalkBack is talking: he is touching or swiping the screen to explore it. The app
+            // yields to TalkBack rather than fighting it, and resumes when his fingers stop.
+            quiet = true;
+        }
+        if (this.photoQuiet) {
+            // Just after a photo. Silence until he is back in the centre.
             quiet = true;
         }
         if (quiet) {
@@ -2364,7 +2400,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
-        if (now < this.diagnosticUntil) {
+        if (now < this.diagnosticUntil || this.photoQuiet) {
+            return;
+        }
+        if (this.touchExploration && now < this.touchQuietUntil) {
             return;
         }
         if (!this.speechBusy(now)) {
@@ -2381,7 +2420,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (!com.instinct.videorecorder.Talk.summaryWanted(key)) {
             return;
         }
-        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
+        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 500L) {
             return;
         }
         if (key.equals(this.summaryKey) && now - this.summaryAt < 10000L) {
@@ -2439,7 +2478,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void maybeRepeat() {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
-        if (uptimeMillis < this.diagnosticUntil) {
+        if (uptimeMillis < this.diagnosticUntil || this.photoQuiet) {
+            return;
+        }
+        if (this.touchExploration && uptimeMillis < this.touchQuietUntil) {
             return;
         }
         boolean haveQueued;
@@ -3051,6 +3093,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         this.lastPhotoAt = now;
         this.photoBusy = true;
+        // Silence after the shot, so he can act on what he was just told. The tones keep going;
+        // only speech waits, and it comes back on his next arrival in the centre.
+        this.photoQuiet = true;
         this.lastShotDx = this.curDx;
         this.lastShotDy = this.curDy;
         this.shotBoxX = this.curBoxX;
@@ -3063,6 +3108,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.shotRoll = this.rollState;
         com.instinct.videorecorder.MpFaceMesh.Mesh shotMesh = this.lastMesh;
         this.shotDistCm = (shotMesh != null && shotMesh.found) ? shotMesh.distanceCm : 0.0d;
+        com.instinct.videorecorder.MpSeg.Reading shotSeg = this.lastSeg;
+        this.shotBacklit = shotSeg != null && shotSeg.ok && shotSeg.backlit;
         try {
             android.hardware.camera2.CaptureRequest.Builder builder = this.cameraDevice.createCaptureRequest(2);
             builder.addTarget(this.photoReader.getSurface());
@@ -3292,10 +3339,33 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 problems = com.instinct.videorecorder.Lang.tr("The photo is almost black. Something may be covering the camera, or it is too dark.");
             } else if (brightFrac > 0.45d) {
                 problems = com.instinct.videorecorder.Lang.tr("The photo is washed out. The light is too strong.");
-            } else if (top - bottom > 22) {
-                problems = com.instinct.videorecorder.Lang.tr("The light is above you, on your forehead. Tilt the phone down a little, or step back.");
-            } else if (java.lang.Math.abs(left - right) > 25) {
-                problems = com.instinct.videorecorder.Lang.tr("The light is coming from the side.");
+            } else {
+                // Both axes, always named. "From the side" is useless to a blind user.
+                java.lang.StringBuilder light = new java.lang.StringBuilder();
+                java.lang.StringBuilder advice = new java.lang.StringBuilder();
+                if (top - bottom > 22) {
+                    light.append(com.instinct.videorecorder.Lang.tr("The light is above you, on your forehead."));
+                    advice.append(com.instinct.videorecorder.Lang.tr("Tilt the phone down a little, or step back."));
+                } else if (bottom - top > 22) {
+                    light.append(com.instinct.videorecorder.Lang.tr("The light is below you, under your chin."));
+                    advice.append(com.instinct.videorecorder.Lang.tr("Raise the phone a little."));
+                }
+                if (right - left > 25) {
+                    // The saved photo is not mirrored, so a brighter right side is light on his left.
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your left."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your left."));
+                } else if (left - right > 25) {
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your right."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your right."));
+                }
+                if (this.shotBacklit) {
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is behind you."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn around so the light is in front of you."));
+                }
+                this.lastLightWords = light.toString();
+                if (light.length() > 0) {
+                    problems = light.toString() + " " + advice.toString();
+                }
             }
             java.lang.String extra = "";
             if (this.shotYaw != 0 || this.shotPitch != 0) {
@@ -4327,6 +4397,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
                 int cue = com.instinct.videorecorder.MainActivity.this.cueGate.step(centred, android.os.SystemClock.uptimeMillis());
                 if (cue == 1) {
+                    if (com.instinct.videorecorder.MainActivity.this.photoQuiet && android.os.SystemClock.uptimeMillis() - com.instinct.videorecorder.MainActivity.this.lastPhotoAt > 1500L) {
+                        com.instinct.videorecorder.MainActivity.this.photoQuiet = false;
+                    }
                     com.instinct.videorecorder.MainActivity.this.centredEntries++;
                     com.instinct.videorecorder.MainActivity.this.centredAnnounced++;
                     com.instinct.videorecorder.MainActivity.this.centreCue();
@@ -4997,10 +5070,37 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     @Override // android.app.Activity
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        try {
+            int action = event.getActionMasked();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (action == 0 || action == 2) {
+                this.touchQuietUntil = now + 2500L;
+            } else if (action == 1 || action == 3) {
+                this.touchQuietUntil = now + 800L;
+            }
+        } catch (java.lang.Throwable th) {
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void readAccessibility() {
+        try {
+            android.view.accessibility.AccessibilityManager manager = (android.view.accessibility.AccessibilityManager) getSystemService("accessibility");
+            if (manager != null) {
+                this.touchExploration = manager.isTouchExplorationEnabled();
+            }
+        } catch (java.lang.Throwable th) {
+            this.touchExploration = false;
+        }
+    }
+
+    @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
         this.appPaused = false;
         applyLoud();
+        readAccessibility();
         if (this.surfaceReady && !this.cameraOpen) {
             openCamera();
         }

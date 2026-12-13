@@ -44,6 +44,33 @@ public final class Lang {
     }
 
     static {
+        p("The light is above you, on your forehead.",
+          "रोशनी आपके ऊपर से आ रही है, माथे पर पड़ रही है।",
+          "પ્રકાશ તમારી ઉપરથી આવે છે, કપાળ પર પડે છે.");
+        p("Tilt the phone down a little, or step back.",
+          "फोन थोड़ा नीचे की ओर झुकाएँ, या एक कदम पीछे जाएँ।",
+          "ફોન થોડો નીચે તરફ ઝુકાવો, અથવા એક ડગલું પાછળ જાઓ.");
+        p("The light is below you, under your chin.",
+          "रोशनी नीचे से आ रही है, ठुड्डी के नीचे से।",
+          "પ્રકાશ નીચેથી આવે છે, ઠોડી નીચેથી.");
+        p("Raise the phone a little.",
+          "फोन थोड़ा ऊपर उठाएँ।",
+          "ફોન થોડો ઉપર ઉપાડો.");
+        p("The light is coming from your left.",
+          "रोशनी आपकी बाईं ओर से आ रही है।",
+          "પ્રકાશ તમારી ડાબી બાજુથી આવે છે.");
+        p("The light is coming from your right.",
+          "रोशनी आपकी दाईं ओर से आ रही है।",
+          "પ્રકાશ તમારી જમણી બાજુથી આવે છે.");
+        p("Turn a little to your left.",
+          "थोड़ा बाईं ओर घूम जाएँ।",
+          "થોડા ડાબી બાજુ ફરી જાઓ.");
+        p("Turn a little to your right.",
+          "थोड़ा दाईं ओर घूम जाएँ.",
+          "થોડા જમણી બાજુ ફરી જાઓ.");
+        p("Turn around so the light is in front of you.",
+          "घूम जाएँ ताकि रोशनी आपके सामने से आए।",
+          "ફરી જાઓ જેથી પ્રકાશ તમારી સામેથી આવે.");
         p("The phone is tilted. Hold it level.",
           "फोन तिरछा है। उसे सीधा रखें।",
           "ફોન તિરછો છે. તેને સીધો રાખો.");

@@ -246,3 +246,22 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   call, so a panning fault cannot take the tone away. The report prints whether stereo is on, the
   last pan value and the number of stereo failures.
 - Guide.STRONG_X became public so the pan and the words cannot drift apart.
+
+## 8.2-mlkit (versionCode 66) - one voice, named light, silence after the shot, faster
+
+- Light direction is named on both axes, with the way to move: above (tilt the phone down or step
+  back), below (raise the phone), from your left / from your right (turn a little that way), behind
+  you (turn around so the light is in front). Two axes are said together. The saved photo is not
+  mirrored, so a brighter right side of the face box is light on his left; that sign is commented in
+  the code because it is the one that is easy to get backwards.
+- One guidance voice: the app's own engine, always, whether or not TalkBack is on. The status line
+  is marked not important for accessibility and no live region, so TalkBack never reads the same
+  sentence. Accessibility announcements are now only the fallback while the engine is not ready.
+  TalkBack still reads every button and control; that is how he navigates.
+- Courtesy hold: while touch exploration is on and his fingers are on the screen, the app's own
+  voice waits, then resumes. TalkBack is never fought with.
+- Silence after the shot: a photo sets a quiet flag; all guidance speech is held until he next
+  arrives in the centre. Tones, shutter and vibration keep working, because the tone is how he
+  frames. A manual shot (button) also goes quiet; it clears on the next centred arrival.
+- Faster: the state debounce went from 150 ms to 60 ms and the status sentence from 2 s to 500 ms
+  after the last guidance change. Instant on a real change, still nothing repeated.
