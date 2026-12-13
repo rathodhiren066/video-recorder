@@ -115,6 +115,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
+    /**
+     * The centred-ness of the last verdict the tone acted on, and a count of the times a spoken
+     * line had to be cut because the tone changed under it. Both exist so the two can never
+     * disagree in his ears, and so the next report can prove it.
+     */
+    private boolean lastSpokenCentred;
+    private int speechCutOnFlip;
+    private int summarySkippedBusy;
     private long offCueSpells;
     private static final long OFF_GAP_MS = 900L;
     private volatile com.instinct.videorecorder.MpFaceMesh mesh;
@@ -630,6 +638,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append(", TalkBack ").append(this.talkBackOn ? "on" : "off");
         sb.append(", lines handed to speech ").append(this.utterSeq);
+        sb.append(", speech cut when the tone changed state ").append(this.speechCutOnFlip).append(" times, summaries skipped rather than queued ").append(this.summarySkippedBusy).append(" times");
         if (this.ttsReady) {
             sb.append(", started ").append(this.utterStarted);
         }
@@ -2070,6 +2079,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.spokenKey = str;
         this.lastGuideText = str2;
 
+        // The tone has already changed on this frame. Anything being said about the old state
+        // must stop now, or he hears a voice telling him he is off centre while the centred
+        // tone is sounding. This is the single place the two are kept in step.
+        boolean positionCentred = com.instinct.videorecorder.Guide.centredPosition(str);
+        if (positionCentred != this.lastSpokenCentred) {
+            this.lastSpokenCentred = positionCentred;
+            if (this.speechBusy(uptimeMillis)) {
+                cutSpeechForNewState();
+            }
+        }
+
         if (centred) {
             this.lastCentredAt = uptimeMillis;
         }
@@ -2088,6 +2108,25 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * The status sentence. Said two seconds after the guidance for the current state was
      * spoken, then again whenever the state changes, and every 10 seconds while it does not.
      */
+    /**
+     * Stops whatever is being said, because the tone has just changed state under it.
+     *
+     * The spoken line describing the old state is worthless the instant the verdict flips: it
+     * either tells him he is off centre while the centred tone sounds, or the reverse. Cutting
+     * it means the voice is silent until it has something true to say about the state he is in
+     * now.
+     */
+    private void cutSpeechForNewState() {
+        try {
+            android.speech.tts.TextToSpeech engine = this.tts;
+            if (engine != null && this.ttsReady) {
+                engine.stop();
+                this.speechCutOnFlip++;
+            }
+        } catch (java.lang.Throwable th) {
+        }
+    }
+
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
         if (!this.speechBusy(now)) {
@@ -2113,7 +2152,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.summaryKey = key;
         this.summaryAt = now;
         this.lastSummary = this.settleSummary();
-        this.sayQueued(this.lastSummary);
+        // A summary is a position statement. Queued, it would be spoken seconds later about a
+        // state he has already left, which is exactly the contradiction he reported. So it is
+        // spoken only when the engine is free and skipped otherwise; it is rebuilt in ten
+        // seconds anyway.
+        if (this.speechBusy(now)) {
+            this.summarySkippedBusy++;
+        } else {
+            speak(this.lastSummary, false);
+        }
     }
 
     private void speak(java.lang.String str, boolean z) {
