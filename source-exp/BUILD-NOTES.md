@@ -399,7 +399,16 @@ to hear "centred", and it gets its own build rather than riding along with twelv
   face gives only the no-face sentence, and a still that reads dark while the live frame read 138
   gives no light verdict.
 
-## 8.11-small (versionCode 76) - the same build, small enough to send as a file
+## 8.11-small (versionCode 76) - NOT SHIPPED, he said no
+
+Built because the 28.4 MB APK would not travel as a file on any channel, and he was asked first.
+His answer was no: do not change the app, leave it as it is. So 8.11-small never went to him, the
+source files, the build script and the manifest are back at the 8.11-mlkit state (commit 7c5a172),
+and 8.11-mlkit is the build that stands. The notes below are kept only so nobody repeats the size
+work blind. Do not rebuild from them without his word.
+
+The small build is parked at VideoRecorder-8.11-small.apk, 13,936,684 bytes,
+sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the record only.
 
 - Nothing about guidance, thresholds, the photo path or the controls changed. The only thing that
   changed is what is packed into the APK: 28.4 MB down to 13.3 MB.
