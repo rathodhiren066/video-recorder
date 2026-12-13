@@ -179,6 +179,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     // The earphone-only stereo blip. The mono tracks above are untouched: without earphones the
     // app plays exactly what it played before this build.
     private int earphoneTypeCode = -1;
+    private volatile int routeChanges;
     private java.lang.String jpegSizeList = "";
     private java.lang.String highResList = "";
     private java.lang.String sizeChoiceWhy = "";
@@ -733,6 +734,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th3) {
         }
         this.ttsReady = true;
+        try {
+            this.tts.setAudioAttributes(speechAttributes());
+            this.logEvent("speech set to the media stream so it follows the headset");
+        } catch (java.lang.Throwable thAttr) {
+            this.logEvent("speech audio attributes refused: " + thAttr);
+        }
         this.logEvent("speech engine " + this.ttsEngine + ", voice " + this.ttsVoiceName + ", language " + this.ttsLang);
         applySpeechLanguage();
     }
@@ -912,6 +919,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * so nothing can leak into the recording.
      */
     private void onOutputDeviceChanged() {
+        this.routeChanges++;
+        // Every sound is media usage, so the system moves them all when a headset comes or
+        // goes. The speech engine is re-pointed here as well, because it caches its route.
+        try {
+            if (this.tts != null && this.ttsReady) {
+                this.tts.setAudioAttributes(speechAttributes());
+            }
+        } catch (java.lang.Throwable thRoute) {
+        }
+        this.logEvent("audio output changed: " + (headphonesOn() ? earphoneType : "phone speaker") + ", all sounds follow it");
         if (!this.recording) {
             return;
         }
@@ -923,6 +940,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             stopBeep();
             stopOffCue();
         }
+    }
+
+    /**
+     * The audio attributes every sound effect in this app uses.
+     *
+     * USAGE_MEDIA is the usage Android moves to a Bluetooth headset when one connects. The
+     * shutter used to be built with usage 4, which is USAGE_ALARM, and Android keeps alarms on
+     * the phone's own speaker on purpose, so the shutter stayed behind while everything else
+     * moved. This is the fix: one usage for every sound.
+     */
+    private static android.media.AudioAttributes soundAttributes() {
+        return new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+    }
+
+    /** Speech is media usage too, so the guidance follows the headset with everything else. */
+    private static android.media.AudioAttributes speechAttributes() {
+        return new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
     }
 
     /** The short two note chime, played through one track that is reused every time. */
@@ -1933,6 +1973,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
         sb.append("Flashlight: ").append(!this.flashAvailable ? "this camera has no flash" : (this.flashAuto ? "auto, fires when the light is under 80" : "off"))
                 .append(", fires so far ").append(this.flashFires).append(", camera in use ").append(this.facing == 1 ? "front" : "back").append("\n");
+        sb.append("Sound route: every sound uses the media stream so it follows the connected device - earphones now ")
+                .append(this.headphonesOn() ? this.earphoneType : "none, the phone speaker")
+                .append(", route changes seen ").append(this.routeChanges).append("\n");
         sb.append("Light while recording: ").append(this.videoLight ? "on" : "off")
                 .append(", torch held now ").append(this.torchHeld ? "yes" : "no")
                 .append(", torch refused ").append(this.torchRefusals).append(" times")
@@ -4573,7 +4616,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 in.close();
             }
             if (this.soundPool == null) {
-                android.media.AudioAttributes attributes = new android.media.AudioAttributes.Builder().setUsage(4).setContentType(4).build();
+                android.media.AudioAttributes attributes = soundAttributes();
                 this.soundPool = new android.media.SoundPool.Builder().setMaxStreams(2).setAudioAttributes(attributes).build();
             }
             this.shutterId = this.soundPool.load(file.getAbsolutePath(), 1);

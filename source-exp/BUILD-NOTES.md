@@ -495,3 +495,20 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
 - Everything else is 8.14 unchanged: guidance wording, tones, thresholds, the photo flashlight switch
   defaulting to auto, the per-stage photo failure counters, the launcher name, the package id and the
   signing key.
+
+## 8.16 (versionCode 81) - the shutter followed the wrong stream
+
+- What was actually wrong: the shutter was played exactly once, but its SoundPool was built with
+  setUsage(4), which is USAGE_ALARM. Android treats the alarm stream as something that must be heard
+  even with a headset on, so that copy went to the phone's own speaker while everything else in the
+  app - guidance, tones, chimes - was already on the media stream and correctly in the headset. On his
+  phone the alarm stream was audible on both at once, which is the doubled shutter he described.
+- The fix is one line of substance: the shutter now uses the same media usage as every other sound,
+  through a single soundAttributes() helper, so it follows the connected device and fires once.
+- The speech engine is now given the same media usage explicitly (speechAttributes()), and it is
+  re-pointed when the audio output changes, so a headset connected or disconnected mid-session moves
+  everything without a restart.
+- The report gains a "Sound route" line: which device the sounds are going to now and how many route
+  changes have been seen, so the next report can confirm it.
+- Nothing else changed: recording light on both cameras, photo flashlight, per-stage failure counters,
+  guidance wording, tones, thresholds, name, package id and signing key are 8.15's.
