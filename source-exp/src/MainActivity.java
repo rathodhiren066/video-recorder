@@ -242,6 +242,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile boolean settleArmed;
     private volatile long outOfBandSince;
     private volatile int autoFrameDrops;
+    private volatile int stillDetectorFaces;
+    private volatile int speechCutsHeldOff;
     private java.io.File reportFile;
     private volatile int photoResultFaults;
     private volatile boolean captureRetryArmed;
@@ -2111,6 +2113,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Move tone: centred ").append(660).append(" Hz steady, off-centre ").append(220).append(" Hz blip, both mono so any route or speaker carries them, no panning anywhere\n");
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
+        sb.append("Speech cuts held off because the line had just started: ").append(this.speechCutsHeldOff).append(" times\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
@@ -2123,6 +2126,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", counters agree ").append(this.autoFired <= this.photosTaken ? "yes" : "NO, more fires than photos").append("\n");
         sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
                 .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
+        sb.append("Face found in the still by the detector: ").append(this.stillDetectorFaces).append(" times (used only when the live box was lost at the shot)\n");
         sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
         sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
         sb.append("Guidance voice: the app's own engine only; accessibility announcements only while the engine is not ready\n");
@@ -2802,6 +2806,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (nowCut < this.centreWordUntil) {
             // The centre word is still being said. Cutting it is the bug he reported.
             this.centreWordsProtected++;
+            return;
+        }
+        if (this.lastSpeakAt != 0L && nowCut - this.lastSpeakAt < 450L) {
+            // A line that has only just started is left to finish. Cutting it inside its first
+            // half second is what loses a word mid-sentence for someone listening only.
+            this.speechCutsHeldOff++;
             return;
         }
         try {
@@ -4358,6 +4368,49 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 boxY = (boxY - top) / visibleHeight;
                 boxH = boxH / visibleHeight;
             }
+            // If the live box was lost at the instant of the shot, the still is looked at by the
+            // detector itself. His face can be plainly in the frame while the live frame had dropped
+            // it, and the old code then told him no face was found and blamed his framing.
+            boolean stillFaceFound = false;
+            if (boxW <= 0.03d || boxH <= 0.03d) {
+                try {
+                    if (this.mlkit != null) {
+                        int dw = bw > 640 ? 640 : bw;
+                        int dh = (int) (((double) bh) * ((double) dw) / ((double) bw));
+                        if (dw > 8 && dh > 8) {
+                            byte[] nv21 = new byte[dw * dh + (dw * dh) / 2];
+                            for (int yy = 0; yy < dh; yy++) {
+                                int sy = (int) (((double) yy) * ((double) bh) / ((double) dh));
+                                for (int xx = 0; xx < dw; xx++) {
+                                    int sx = (int) (((double) xx) * ((double) bw) / ((double) dw));
+                                    nv21[(yy * dw) + xx] = (byte) lumaOf(px[(sy * bw) + sx]);
+                                }
+                            }
+                            for (int gi = dw * dh; gi < nv21.length; gi++) {
+                                nv21[gi] = (byte) 128;
+                            }
+                            java.util.List<com.instinct.videorecorder.Tracker.Det> found = this.mlkit.detect(nv21, dw, dh, 0);
+                            if (found != null && !found.isEmpty()) {
+                                com.instinct.videorecorder.Tracker.Det best = found.get(0);
+                                for (int fi = 1; fi < found.size(); fi++) {
+                                    if (found.get(fi).w * found.get(fi).h > best.w * best.h) {
+                                        best = found.get(fi);
+                                    }
+                                }
+                                boxX = best.x;
+                                boxY = best.y;
+                                boxW = best.w;
+                                boxH = best.h;
+                                stillFaceFound = true;
+                                this.mapUsed = "the detector looked at the still itself, the live box was lost at the shot";
+                                logEvent("face found in the still by the detector: " + java.lang.Math.round(boxX * 100.0d) + "," + java.lang.Math.round(boxY * 100.0d) + " " + java.lang.Math.round(boxW * 100.0d) + "x" + java.lang.Math.round(boxH * 100.0d));
+                            }
+                        }
+                    }
+                } catch (java.lang.Throwable thStillDet) {
+                    logEvent("still face detection failed: " + thStillDet);
+                }
+            }
             int x0 = (int) (boxX * bw);
             int x1 = (int) ((boxX + boxW) * bw);
             int y0 = (int) (boxY * bh);
@@ -4411,10 +4464,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
             int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
             int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
-            boolean faceInStill = this.shotBoxW > 0.03d && this.shotBoxH > 0.03d && faceN > 0;
+            boolean faceInStill = boxW > 0.03d && boxH > 0.03d && faceN > 0;
+            if (stillFaceFound) {
+                this.stillDetectorFaces++;
+            }
             this.shotFaceInStill = faceInStill;
             int faceMean = faceN > 0 ? (int) (faceSum / faceN) : mean;
-            boolean edgeFace = this.shotBoxX < 0.06d || this.shotBoxY < 0.06d || (this.shotBoxX + this.shotBoxW) > 0.94d || (this.shotBoxY + this.shotBoxH) > 0.94d;
+            boolean edgeFace = boxX < 0.06d || boxY < 0.06d || (boxX + boxW) > 0.94d || (boxY + boxH) > 0.94d;
 
             this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
                     + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right

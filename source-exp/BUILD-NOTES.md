@@ -573,3 +573,22 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   screen, the sound routing, the large still ladder, the centre word.
 - The report now says which band the automatic shot uses, and still counts arrivals, arms, fires,
   refusals, frames waited for the camera and dropped face boxes.
+
+## 8.22 (versionCode 87) - the still is looked at by the detector itself, and speech gets to finish
+
+- The light check on a photo needed a live face box from the instant of the shot, and in a dark room
+  that box drops out on many frames. When it did, the still was never measured and he was told "No
+  face was found in the photo", which blamed his framing for the app's own dropped frame. His photo
+  proved his face was plainly in the frame.
+- Now, when the live box is missing or too small at the shot, the saved still is analysed by the same
+  ML Kit detector that works live: the decoded still is converted to the grey plane the detector
+  wants, the detector finds the face, and the box it returns is what the light check measures. The
+  report says which route was used ("the detector looked at the still itself, the live box was lost at
+  the shot") and counts how often it happened.
+- The still is already upright when decoded, because the JPEG orientation is applied at capture, so
+  the front camera's 270 turn needs no extra handling here.
+- Speech: a state change may no longer cut a line inside its first 450 ms. Six cuts out of 93 lines was
+  losing words mid-sentence. The centre word keeps its own longer protection. The report counts the
+  cuts held off.
+- The 529 dropped live frames and 365 held-backs in his session are the same detector stutter on dark
+  frames; nothing is changed for it, and it can no longer cost the light check.
