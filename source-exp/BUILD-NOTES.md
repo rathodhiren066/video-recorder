@@ -844,3 +844,13 @@ state, so a starvation would show as a number rather than a silence.
 The backlight side sentence is left exactly as it was: it says the side when the two sides differ by
 more than 25 and refuses to invent one when they are close, which is what his 186 against 170 session
 proved it does.
+
+## Delivery rule, corrected by his word later on 14 December
+The APK files are not reaching him at all, on Telegram or anywhere. So a build is delivered as a
+LINK and nothing else, and no attachment transfer is expected or relied on:
+1. raw link first, always: https://raw.githubusercontent.com/<user>/<repo>/main/AccessibleVideoRecorder-<version>.apk
+2. the GitHub Pages copy follows once it resolves: https://rathodhiren066.github.io/video-recorder/AccessibleVideoRecorder-<version>.apk
+3. verify whichever link is given by downloading it back and comparing the sha256 with the built file.
+This supersedes the earlier "the file comes from Telegram" arrangement. Every build keeps its own
+versioned filename; nothing is overwritten, renamed or deleted, so an older build stays downloadable
+as a rollback.
