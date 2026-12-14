@@ -794,3 +794,28 @@ and every left and right in the photo result must be reversed.
 Proof: the report's own delivery line lists "Instinct (co.instinct.mobile)" among the advertised apps,
 and the file arrived in his Instinct chat. The one button plus the spoken choice is what he uses now;
 the short report button is gone for good and must not come back.
+
+## 8.31 (versionCode 96) - which way to turn, and the light no longer swallowed by the frame
+
+He turned to all four sides and heard "Turn around so the light is in front of you" every time. A fact
+with no direction is not something a blind user can act on, so the backlight sentence now says which
+way to go, using the bright patch he already had: "The bright light is on your right. Turn to your
+right." The picture is not mirrored, so a brighter picture-left side is light on his right, and he
+turns to his right; the mirror check printed in 8.30 is what makes that trustworthy. When the two
+sides are within 25 of each other the app says the old sentence without a side rather than inventing
+one.
+
+The light also had no voice of its own: it only ever arrived attached to the centring line, so while
+he worked on the frame he was never told that the light had come right. It now has its own
+announcement on a change of state and nothing else: "The light is on your face now." when it improves,
+the dark warning when it does not, and the backlight sentence when the window is behind him. It is
+held as pending and spoken by the 250 ms tick only when the voice is free, dropped after five seconds
+if a line was speaking, and never spoken over a line in progress. The report counts both outcomes.
+
+"Everything is right, I am taking a big photo": the sentence is true of the frame it is built from,
+because it only exists when the words for that frame say centred, the distance is good and the light
+is good. What was false was the timing: it was queued behind a line and arrived after he had moved,
+and the automatic shutter can fire in the tone's margin, which is wider than the words. So the perfect
+line is now added only when the voice is free and can never arrive late, and the report counts
+automatic shots that fired while the words for that frame did not say centred, so the size of that
+margin is visible instead of argued about.

@@ -44,6 +44,15 @@ public final class Lang {
     }
 
     static {
+        p("The bright light is on your left. Turn to your left.",
+          "तेज़ रोशनी आपकी बाईं ओर है। बाईं ओर मुड़िए।",
+          "તેજ પ્રકાશ તમારી ડાબી બાજુ છે. ડાબી બાજુ વળો.");
+        p("The bright light is on your right. Turn to your right.",
+          "तेज़ रोशनी आपकी दाईं ओर है। दाईं ओर मुड़िए।",
+          "તેજ પ્રકાશ તમારી જમણી બાજુ છે. જમણી બાજુ વળો.");
+        p("The light is on your face now.",
+          "अब रोशनी आपके चेहरे पर है।",
+          "હવે પ્રકાશ તમારા ચહેરા પર છે.");
         p("The full report is ready. Where should it go? Telegram or Instinct.",
           "पूरी रिपोर्ट तैयार है। इसे कहाँ भेजें? टेलीग्राम या इंस्टिंक्ट।",
           "પૂરી રિપોર્ટ તૈયાર છે. એને ક્યાં મોકલવી? ટેલિગ્રામ કે ઇન્સ્ટિંક્ટ.");

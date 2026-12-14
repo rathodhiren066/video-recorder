@@ -271,6 +271,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int toneRestartsAfterStall;
     private volatile int speechCutsHeldOff;
     private volatile int speechQueuedBehind;
+    private volatile int lightStateSpoken = -1;
+    private volatile int pendingLightState = -1;
+    private volatile long pendingLightAt;
+    private volatile int lightAnnouncements;
+    private volatile int lightAnnouncementsDropped;
+    private volatile int autoFiredInMargin;
     private volatile int speechCutOnNewLine;
     private volatile int telegramShares;
     private volatile int instinctShares;
@@ -468,6 +474,24 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
                 com.instinct.videorecorder.MainActivity.access$3208(com.instinct.videorecorder.MainActivity.this);
                 com.instinct.videorecorder.MainActivity.this.maybeRepeat();
+            }
+            if (com.instinct.videorecorder.MainActivity.this.pendingLightState >= 0) {
+                long waited = uptimeMillis - com.instinct.videorecorder.MainActivity.this.pendingLightAt;
+                if (waited > 5000L) {
+                    com.instinct.videorecorder.MainActivity.this.pendingLightState = -1;
+                    com.instinct.videorecorder.MainActivity.this.lightAnnouncementsDropped++;
+                } else if (!com.instinct.videorecorder.MainActivity.this.speechBusy(uptimeMillis) && !com.instinct.videorecorder.MainActivity.this.photoQuiet) {
+                    int lightToSay = com.instinct.videorecorder.MainActivity.this.pendingLightState;
+                    com.instinct.videorecorder.MainActivity.this.pendingLightState = -1;
+                    com.instinct.videorecorder.MainActivity.this.lightAnnouncements++;
+                    if (lightToSay == 0) {
+                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is on your face now."), true);
+                    } else if (lightToSay == 1) {
+                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("It is too dark to see your face. Move to a brighter place, or turn on a light."), true);
+                    } else {
+                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is behind you. Turn around so the light is in front of you."), true);
+                    }
+                }
             }
             if (com.instinct.videorecorder.MainActivity.this.beepOn && com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt > 0L && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt > 700L) {
                 long quietFor = uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt;
@@ -2152,6 +2176,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech cuts held off because the line had just started: ").append(this.speechCutsHeldOff).append(" times\n");
+        sb.append("Light announcements: spoken ").append(this.lightAnnouncements).append(" times on a change of light, dropped ").append(this.lightAnnouncementsDropped).append(" times because a line was speaking or the camera was quiet; automatic shots that fired while the words for that frame did not say centred ").append(this.autoFiredInMargin).append("\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append(", new lines queued behind a line that had just started ").append(this.speechQueuedBehind).append(", old lines replaced after 1.2 s ").append(this.speechCutOnNewLine).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
@@ -4855,15 +4880,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 boolean backlit = stillBacklit || this.shotBacklit;
                 if (backlit) {
                     // Behind him is the fact that matters, and it wins over which side of his own
-                    // face is brighter: telling him to turn a little when the window is behind him
-                    // sends him the wrong way.
-                    light.append(com.instinct.videorecorder.Lang.tr("The light is behind you."));
+                    // face is brighter. He asked for the way to go, not the fact alone: turning to
+                    // the side the light is on is what puts it in front of him. The picture is not
+                    // mirrored, so a brighter picture-left side is light on his right, and he turns
+                    // to his right. When the two sides are too close to call, no side is invented.
                     if (ringRight - ringLeft > 25) {
-                        light.append(" ").append(com.instinct.videorecorder.Lang.tr("The light is coming from your left."));
+                        light.append(com.instinct.videorecorder.Lang.tr("The bright light is on your left. Turn to your left."));
                     } else if (ringLeft - ringRight > 25) {
-                        light.append(" ").append(com.instinct.videorecorder.Lang.tr("The light is coming from your right."));
+                        light.append(com.instinct.videorecorder.Lang.tr("The bright light is on your right. Turn to your right."));
+                    } else {
+                        light.append(com.instinct.videorecorder.Lang.tr("The light is behind you. Turn around so the light is in front of you."));
                     }
-                    advice.append(com.instinct.videorecorder.Lang.tr("Turn around so the light is in front of you."));
                 } else if (top - bottom > 22) {
                     light.append(com.instinct.videorecorder.Lang.tr("The light is above you, on your forehead."));
                     advice.append(com.instinct.videorecorder.Lang.tr("Tilt the phone down a little, or step back."));
@@ -6006,7 +6033,23 @@ public class MainActivity extends android.app.Activity implements android.view.S
             extra = extra + " The light is behind you. Turn around.";
             extraKey = extraKey + "|backlit=yes";
         }
-        if (com.instinct.videorecorder.Guide.centred(guide[0]) && extra.length() == 0) {
+        // The light gets its own announcement when it changes, because it was being swallowed by
+        // the centring line: he was told about the frame and never about the light. It is queued
+        // as pending and spoken by the 250 ms tick only when the voice is free, so it can never
+        // interrupt a line that is still speaking, and it is dropped if the moment has passed.
+        int lightNow = this.darkState ? 1 : ((segNow != null && segNow.ok && segNow.backlit) ? 2 : 0);
+        if (this.lightStateSpoken < 0) {
+            this.lightStateSpoken = lightNow;
+        } else if (lightNow != this.lightStateSpoken && this.pendingLightState < 0) {
+            this.lightStateSpoken = lightNow;
+            if (this.photoQuiet || uptimeMillis < this.diagnosticUntil) {
+                this.lightAnnouncementsDropped++;
+            } else {
+                this.pendingLightState = lightNow;
+                this.pendingLightAt = uptimeMillis;
+            }
+        }
+        if (com.instinct.videorecorder.Guide.centred(guide[0]) && extra.length() == 0 && !this.speechBusy(uptimeMillis)) {
             com.instinct.videorecorder.MpSeg.Reading segPerfect = this.lastSeg;
             double distPerfect = (meshNow != null && meshNow.found) ? meshNow.distanceCm : 0.0d;
             java.lang.String perfect = com.instinct.videorecorder.Talk.perfectLine(true, true, this.distState, distPerfect, segPerfect != null && segPerfect.ok, segPerfect != null && segPerfect.ok && segPerfect.backlit, this.darkState, faceCount);
@@ -6150,6 +6193,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         } else if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
                             // Counted only when the capture request was really issued, which is what
                             // takePhoto's answer means. A refusal leaves it armed to try again.
+                            if (!com.instinct.videorecorder.Guide.centredPosition(key)) {
+                                com.instinct.videorecorder.MainActivity.this.autoFiredInMargin++;
+                            }
                             if (com.instinct.videorecorder.MainActivity.this.takePhoto(false)) {
                                 com.instinct.videorecorder.MainActivity.this.autoFired++;
                                 com.instinct.videorecorder.MainActivity.this.settleArmed = false;
