@@ -4806,15 +4806,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.shotFaceInStill = faceInStill;
             int faceMean = (usableBox && faceN > 0) ? (int) (faceSum / faceN) : -1;
             boolean edgeFace = boxX < 0.06d || boxY < 0.06d || (boxX + boxW) > 0.94d || (boxY + boxH) > 0.94d;
-            // The same rule the live segmenter uses (MpSeg): a surround over 80, and a face more
-            // than 25 darker than that surround. Measured here on the still's own pixels.
-            boolean stillBacklit = usableBox && faceN > 0 && ringN > 30 && ring > 80 && (ring - faceMean) > 25;
+            int ringBright = java.lang.Math.max(java.lang.Math.max(ringLeft, ringRight), java.lang.Math.max(ringTop, ringBottom));
+            // Two tests, because a window on one side is not the same shape of problem as a bright
+            // room behind him.
+            //
+            // The average rule is the live segmenter's own (MpSeg): a surround over 80 and a face
+            // more than 25 darker than it. It catches a face in shadow in front of a bright wall.
+            //
+            // It misses the ordinary case, a window on one side: the dark half of the room pulls the
+            // ring average down toward the face. His own numbers were a surround of 132 against a
+            // face of 112, with one side of the surround at 172, so the average gap was 20 and the
+            // rule said no. The second test is the silhouette itself: a patch behind him far
+            // brighter than his face. Forty points is a window, not a lamp, because a lamp to one
+            // side lights the near cheek too, and that lifts the face average along with the ring.
+            boolean backlitByAverage = usableBox && faceN > 0 && ringN > 30 && ring > 80 && (ring - faceMean) > 25;
+            boolean backlitByPatch = usableBox && faceN > 0 && ringN > 30 && ringBright > 100 && (ringBright - faceMean) > 40;
+            boolean stillBacklit = backlitByAverage || backlitByPatch;
 
             this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
                     + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right
-                    + ", light around the face " + ring + " (left " + ringLeft + " right " + ringRight + " above " + ringTop + " below " + ringBottom + "), backlight from the still " + (stillBacklit ? "yes" : "no") + " by the live rule: surround over 80 and more than 25 brighter than the face"
+                    + ", light around the face " + ring + " (left " + ringLeft + " right " + ringRight + " above " + ringTop + " below " + ringBottom + "), brightest patch around the face " + ringBright + " with a gap of " + (faceN > 0 ? (ringBright - faceMean) : -1) + " to the face, backlight from the still " + (stillBacklit ? "yes" : "no") + " (average rule " + (backlitByAverage ? "yes" : "no") + ", bright patch rule " + (backlitByPatch ? "yes" : "no") + ")"
                     + ", sharpness " + sharp + " (numbers only, no verdict yet)"
                     + ", the live detector found " + this.shotFaces + (this.shotFaces == 1 ? " face" : " faces") + " on the frame the photo was taken on, the photo itself is checked separately" + (edgeFace ? " one at the edge" : "")
+                    + ", the live box at the shot sat at " + java.lang.Math.round((0.5d + this.lastShotDx) * 100.0d) + "% across in the live frame and the face in the still sits at " + java.lang.Math.round((boxX + (boxW / 2.0d)) * 100.0d) + "% across in the saved picture, so a mirror flip between the two would put them on opposite sides of 50"
                     + ", distance " + java.lang.Math.round(this.shotDistCm) + " cm"
                     + ", head yaw " + this.shotYaw + " pitch " + this.shotPitch + " roll " + this.shotRoll;
 

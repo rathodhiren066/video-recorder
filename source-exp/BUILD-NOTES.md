@@ -712,3 +712,31 @@ Instinct's package is co.instinct.mobile, taken from its own Play Store listing,
 can "share anything directly from other apps". That listing is evidence, not proof, which is why the
 app asks the phone rather than trusting it: if his phone never lists Instinct, the report says so and
 the button still works.
+
+## 8.30 (versionCode 95) - the backlight rule that a one-sided window can pass
+
+His own numbers showed the hole: surround 132 against a face of 112, with one side of the surround at
+172. The average gap was 20, the rule wanted 25, and a plainly backlit photo came back clean.
+
+The average rule alone cannot see a window on one side, because the dark half of the room pulls the
+ring average down toward his face. So there are now two tests, and either one is enough:
+
+- average rule, unchanged from the live warning (MpSeg): surround over 80 and a face more than 25
+  darker than the surround. This is the face in shadow against a bright wall.
+- bright patch rule: the brightest part of the ring is over 100 and at least 40 points brighter than
+  his face. Forty points is a window, not a lamp: a lamp to one side lights the near cheek as well,
+  which lifts the face average with it, so a raking lamp does not fire this.
+
+On his numbers the first says no and the second says yes (172 against 112, a gap of 60), which is the
+answer he needed.
+
+The direction sentence is unchanged and follows the same convention as the face's own left and right:
+the saved picture is not mirrored, so a brighter right side of the picture is light on his left. His
+surround was brighter on the picture's left, which is his right, and that is what the face test had
+already told him. To settle that convention on his own phone rather than on the comment, the report
+now prints both boxes' horizontal positions: "the live box at the shot sat at X% across in the live
+frame and the face in the still sits at Y% across in the saved picture, so a mirror flip between the
+two would put them on opposite sides of 50". If those two ever sit on opposite sides of 50, the still
+is mirrored and every left and right in the photo result has to be reversed.
+
+The report also names which rule fired, so the next photo is checkable at a glance.
