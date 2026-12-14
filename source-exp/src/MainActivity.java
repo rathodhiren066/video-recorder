@@ -2799,21 +2799,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * now.
      */
     private void cutSpeechForNewState() {
-        long nowCut = android.os.SystemClock.uptimeMillis();
-        if (nowCut < this.diagnosticUntil) {
-            return;
-        }
-        if (nowCut < this.centreWordUntil) {
-            // The centre word is still being said. Cutting it is the bug he reported.
-            this.centreWordsProtected++;
-            return;
-        }
-        if (this.lastSpeakAt != 0L && nowCut - this.lastSpeakAt < 450L) {
-            // A line that has only just started is left to finish. Cutting it inside its first
-            // half second is what loses a word mid-sentence for someone listening only.
-            this.speechCutsHeldOff++;
-            return;
-        }
+        // A state change no longer stops the line being spoken, at any age. Losing a word
+        // mid-sentence is worse for someone listening only than hearing a sentence about the
+        // state he has just left, and he said so: no line may be cut. The next guidance line
+        // queues behind whatever is playing, and the centre word still flushes ahead of it.
+        this.speechCutsHeldOff++;
         try {
             android.speech.tts.TextToSpeech engine = this.tts;
             if (engine != null && this.ttsReady) {
@@ -4369,48 +4359,50 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 boxH = boxH / visibleHeight;
             }
             // If the live box was lost at the instant of the shot, the still is looked at by the
-            // detector itself. His face can be plainly in the frame while the live frame had dropped
-            // it, and the old code then told him no face was found and blamed his framing.
+            // detector itself, on the decoded bitmap. His face can be plainly in the frame while the
+            // live frame had dropped it, and the old code then told him no face was found and blamed
+            // his framing.
             boolean stillFaceFound = false;
-            if (boxW <= 0.03d || boxH <= 0.03d) {
+            if ((boxW <= 0.03d || boxH <= 0.03d) && this.mlkit != null) {
                 try {
-                    if (this.mlkit != null) {
-                        int dw = bw > 640 ? 640 : bw;
-                        int dh = (int) (((double) bh) * ((double) dw) / ((double) bw));
-                        if (dw > 8 && dh > 8) {
-                            byte[] nv21 = new byte[dw * dh + (dw * dh) / 2];
-                            for (int yy = 0; yy < dh; yy++) {
-                                int sy = (int) (((double) yy) * ((double) bh) / ((double) dh));
-                                for (int xx = 0; xx < dw; xx++) {
-                                    int sx = (int) (((double) xx) * ((double) bw) / ((double) dw));
-                                    nv21[(yy * dw) + xx] = (byte) lumaOf(px[(sy * bw) + sx]);
-                                }
-                            }
-                            for (int gi = dw * dh; gi < nv21.length; gi++) {
-                                nv21[gi] = (byte) 128;
-                            }
-                            java.util.List<com.instinct.videorecorder.Tracker.Det> found = this.mlkit.detect(nv21, dw, dh, 0);
-                            if (found != null && !found.isEmpty()) {
-                                com.instinct.videorecorder.Tracker.Det best = found.get(0);
-                                for (int fi = 1; fi < found.size(); fi++) {
-                                    if (found.get(fi).w * found.get(fi).h > best.w * best.h) {
-                                        best = found.get(fi);
-                                    }
-                                }
-                                boxX = best.x;
-                                boxY = best.y;
-                                boxW = best.w;
-                                boxH = best.h;
-                                stillFaceFound = true;
-                                this.mapUsed = "the detector looked at the still itself, the live box was lost at the shot";
-                                logEvent("face found in the still by the detector: " + java.lang.Math.round(boxX * 100.0d) + "," + java.lang.Math.round(boxY * 100.0d) + " " + java.lang.Math.round(boxW * 100.0d) + "x" + java.lang.Math.round(boxH * 100.0d));
-                            }
+                    android.graphics.Bitmap full = android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath());
+                    if (full != null) {
+                        int fw = full.getWidth();
+                        int fh = full.getHeight();
+                        android.graphics.Bitmap small = full;
+                        if (fw > 1024) {
+                            int sw = 1024;
+                            int sh = (int) (((double) fh) * sw / fw);
+                            small = android.graphics.Bitmap.createScaledBitmap(full, sw, sh, true);
                         }
+                        java.util.List<com.instinct.videorecorder.Tracker.Det> found = this.mlkit.detectBitmap(small);
+                        if (found != null && !found.isEmpty()) {
+                            com.instinct.videorecorder.Tracker.Det best = found.get(0);
+                            for (int fi = 1; fi < found.size(); fi++) {
+                                if (found.get(fi).w * found.get(fi).h > best.w * best.h) {
+                                    best = found.get(fi);
+                                }
+                            }
+                            boxX = best.x;
+                            boxY = best.y;
+                            boxW = best.w;
+                            boxH = best.h;
+                            stillFaceFound = true;
+                            this.mapUsed = "the detector found the face in the still itself, the live box was lost at the shot";
+                            logEvent("face found in the still: " + java.lang.Math.round(boxX * 100.0d) + "," + java.lang.Math.round(boxY * 100.0d) + " " + java.lang.Math.round(boxW * 100.0d) + "x" + java.lang.Math.round(boxH * 100.0d));
+                        } else {
+                            logEvent("the detector found no face in the still either");
+                        }
+                        if (small != full) {
+                            small.recycle();
+                        }
+                        full.recycle();
                     }
                 } catch (java.lang.Throwable thStillDet) {
                     logEvent("still face detection failed: " + thStillDet);
                 }
             }
+            boolean usableBox = boxW > 0.03d && boxH > 0.03d;
             int x0 = (int) (boxX * bw);
             int x1 = (int) ((boxX + boxW) * bw);
             int y0 = (int) (boxY * bh);
@@ -4464,12 +4456,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
             int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
             int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
-            boolean faceInStill = boxW > 0.03d && boxH > 0.03d && faceN > 0;
+            boolean faceInStill = usableBox && faceN > 0;
             if (stillFaceFound) {
                 this.stillDetectorFaces++;
             }
             this.shotFaceInStill = faceInStill;
-            int faceMean = faceN > 0 ? (int) (faceSum / faceN) : mean;
+            int faceMean = (usableBox && faceN > 0) ? (int) (faceSum / faceN) : -1;
             boolean edgeFace = boxX < 0.06d || boxY < 0.06d || (boxX + boxW) > 0.94d || (boxY + boxH) > 0.94d;
 
             this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
@@ -4572,18 +4564,23 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private java.lang.String shotResultText(java.lang.String problems) {
         java.lang.StringBuilder sb = new java.lang.StringBuilder();
         sb.append(com.instinct.videorecorder.Lang.tr("Photo result. "));
-        if (java.lang.Math.abs(this.lastShotDx) < 0.01d) {
-            sb.append(com.instinct.videorecorder.Lang.tr("Face in the centre. "));
-        } else {
-            sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDx)))
-              .append(com.instinct.videorecorder.Lang.tr(this.lastShotDx > 0.0d ? " right of centre. " : " left of centre. "));
-        }
-        if (java.lang.Math.abs(this.lastShotDy) >= 0.01d) {
-            sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDy)))
-              .append(com.instinct.videorecorder.Lang.tr(this.lastShotDy > 0.0d ? " below the middle. " : " above the middle. "));
-        }
-        if (this.shotDistCm > 0.0d) {
-            sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
+        // Where the face was, how far away, and the face count are only said when the still
+        // actually had a face in it. Saying "Face 3.6% left of centre" and "no face was found"
+        // in one breath is the contradiction he reported.
+        if (this.shotFaceInStill) {
+            if (java.lang.Math.abs(this.lastShotDx) < 0.01d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face in the centre. "));
+            } else {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDx)))
+                  .append(com.instinct.videorecorder.Lang.tr(this.lastShotDx > 0.0d ? " right of centre. " : " left of centre. "));
+            }
+            if (java.lang.Math.abs(this.lastShotDy) >= 0.01d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDy)))
+                  .append(com.instinct.videorecorder.Lang.tr(this.lastShotDy > 0.0d ? " below the middle. " : " above the middle. "));
+            }
+            if (this.shotDistCm > 0.0d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
+            }
         }
         // The live count can be zero on a frame while the still has his face in it. The
         // missing-face sentence belongs to the still's own check and nowhere else, so it can
