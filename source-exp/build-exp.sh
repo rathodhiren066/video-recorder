@@ -3,8 +3,8 @@ set -e
 cd /tmp/proj
 export JAVA_HOME=/tmp/sdk/jdk-17.0.21.1+2
 export PATH=$JAVA_HOME/bin:$PATH
-BT=/tmp/sdk/android-14
-AJ=/tmp/sdk/android-35/android.jar
+BT=/tmp/sdk/bt/android-14
+AJ=/tmp/sdk/plat/android-35/android.jar
 CP=$(paste -sd: /tmp/mlk/jars.txt)
 
 rm -rf build/classes-exp dex-exp build/exp-unsigned.apk build/exp-aligned.apk build/VideoRecorder-6.0-mlkit.apk

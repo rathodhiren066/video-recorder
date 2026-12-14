@@ -126,4 +126,43 @@ public final class MpFaceMlKit {
             return null;
         }
     }
+
+    /**
+     * The same detector, handed a still bitmap instead of a camera frame.
+     *
+     * The saved photo is already upright, because the JPEG orientation is applied when it is
+     * captured, so the image goes in with no rotation at all. This is the path that finds his face
+     * in the photo when the live box was lost at the instant of the shot.
+     */
+    public List<Tracker.Det> detectBitmap(Bitmap bmp) {
+        if (detector == null || !ready || bmp == null) {
+            return null;
+        }
+        try {
+            int gw = bmp.getWidth();
+            int gh = bmp.getHeight();
+            InputImage image = InputImage.fromBitmap(bmp, 0);
+            long t0 = android.os.SystemClock.uptimeMillis();
+            List<Face> faces = Tasks.await(detector.process(image));
+            lastMs = android.os.SystemClock.uptimeMillis() - t0;
+            calls++;
+            ArrayList<Tracker.Det> out = new ArrayList<Tracker.Det>(faces.size());
+            for (Face f : faces) {
+                Rect r = f.getBoundingBox();
+                Tracker.Det d = new Tracker.Det();
+                d.x = r.left / (double) gw;
+                d.y = r.top / (double) gh;
+                d.w = r.width() / (double) gw;
+                d.h = r.height() / (double) gh;
+                d.score = 0.9f;
+                out.add(d);
+            }
+            return out;
+        } catch (Throwable t) {
+            failures++;
+            status = "failed on a still: " + t;
+            android.util.Log.w("VideoRecorder", "ML Kit still detection failed", t);
+            return null;
+        }
+    }
 }

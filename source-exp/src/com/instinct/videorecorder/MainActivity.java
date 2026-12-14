@@ -2,6 +2,7 @@ package com.instinct.videorecorder;
 
 /* loaded from: classes.dex */
 public class MainActivity extends android.app.Activity implements android.view.SurfaceHolder.Callback {
+    private static final java.lang.String[] AUTO_SETTLE_UI = new java.lang.String[]{"Quick", "After a few seconds"};
     private static final long GUIDE_MIN_GAP = 600;
     private static final long GUIDE_REPEAT_GAP = 12000;
     private static final long QUIET_AFTER_TOUCH = 800;
@@ -19,6 +20,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.widget.Button btnPausePlay;
     private android.widget.Button btnPlay;
     private android.widget.Button btnReport;
+    private android.widget.Button btnFullReport;
     private android.widget.Button btnSave;
     private android.widget.Button btnShare;
     private android.widget.Button btnStart;
@@ -34,18 +36,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private boolean vibrateOn = true;
     private long lastBuzzAt;
     private android.widget.CheckBox vibrateBox;
-    private android.widget.Button btnSaveSpot;
-    private android.widget.Button btnSpotBack;
     private int faceCountNow;
     private int faceCountSpoken = -1;
     private long faceCountSpokeAt;
     private boolean pendingCountSay;
     private String pendingCountText = "";
-    private boolean spotCoaching;
-    private long spotCoachingUntil;
-    private String spotSpokenKey = "";
-    private boolean pendingSpotSay;
-    private String pendingSpotText = "";
     private byte[] detectBuffer;
     private volatile boolean detectBusy;
     private long framesTotal;
@@ -94,6 +89,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private android.hardware.camera2.CameraCaptureSession session;
     private boolean sessionReady;
     private android.widget.LinearLayout settingsPanel;
+    // The Settings screen: everything that is a setting lives behind one named button, so the
+    // main screen holds only what he uses while shooting.
+    private android.widget.LinearLayout settingsScreen;
+    private android.widget.Button btnSettings;
+    private android.widget.Button btnSettingsBack;
+    private android.widget.TextView settingsHeading;
+    private boolean resultWasVisible;
     private volatile com.instinct.videorecorder.MainActivity.Snap snap;
     private android.widget.CheckBox soundBox;
     private android.widget.TextView status;
@@ -107,11 +109,163 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private float ttsRate;
     private float ttsPitch;
     private boolean toneBusy;
+    // ---- photo mode (7.0): a still path that runs beside the preview and the detector
+    private final com.instinct.videorecorder.Guide.Centre centreLatch = new com.instinct.videorecorder.Guide.Centre();
+    private double curDx;
+    private double curDy;
+    private double lastShotDx;
+    private double lastShotDy;
+    private final java.util.ArrayList<java.lang.String> photoFacts = new java.util.ArrayList<>();
+    private android.media.SoundPool soundPool;
+    private int shutterId = -1;
+    private java.lang.String photoNumbers = "";
+    private java.lang.String lastTakeFrames = "";
+    private volatile long touchQuietUntil;
+    private volatile boolean photoQuiet;
+    private boolean touchExploration;
+    private volatile boolean shotBacklit;
+    private java.lang.String lastLightWords = "";
+    private volatile float deviceRoll;
+    private volatile boolean deviceRollKnown;
+    private long tiltBadSince;
+    private int tiltState;
+    private android.hardware.SensorManager sensorManager;
+    private android.widget.Button btnNamePhoto;
+    private android.widget.Button btnAnotherPhoto;
+    private android.widget.TextView shotResultView;
+    private volatile java.lang.String lastShotText = "";
+    private android.widget.CheckBox loudBox;
+    private long recTotalMs;
+    private long recFaceMs;
+    private long recOutMs;
+    private long recLastTick;
+    private long recOutStart;
+    private final java.util.ArrayList<long[]> recOutSegments = new java.util.ArrayList<>();
+    private boolean loudMode;
+    private int savedMusicVolume = -1;
+    private double curBoxX;
+    private double curBoxY;
+    private double curBoxW;
+    private double curBoxH;
+    private double shotBoxX;
+    private double shotBoxY;
+    private double shotBoxW;
+    private double shotBoxH;
+    private int shotFaces;
+    private int shotYaw;
+    private int shotPitch;
+    private int shotRoll;
+    private double shotDistCm;
+    private volatile long diagnosticUntil;
+    private int diagChars;
+    private int diagUtterStart;
+    private volatile boolean photoMode;
+    private volatile boolean autoPhoto = true;
+    private android.media.ImageReader photoReader;
+    private android.util.Size photoSize;
+    private android.hardware.camera2.params.StreamConfigurationMap streamMap;
+    private volatile boolean photoBusy;
+    private long lastPhotoAt;
+    private int photosTaken;
+    private int photosFailed;
+    private java.lang.String lastPhotoName;
+    private java.io.File lastPhotoFile;
+    private android.widget.Button btnSavePhoto;
+    private android.widget.Button btnDelPhoto;
+    private android.widget.Button btnSharePhoto;
+    private android.widget.Button btnShareRec;
+    private android.widget.Button btnMode;
+    private android.widget.Button btnAuto;
+    private android.widget.Button btnShot;
+    private java.lang.String lastModeLabel;
+    private java.lang.String lastAutoLabel;
     private boolean centredNow;
     private int centredEntries;
     private int centredAnnounced;
     private int centredTones;
     private android.media.AudioTrack offTrack;
+    // The earphone-only stereo blip. The mono tracks above are untouched: without earphones the
+    // app plays exactly what it played before this build.
+    private int earphoneTypeCode = -1;
+    private volatile int routeChanges;
+    private java.lang.String jpegSizeList = "";
+    private java.lang.String highResList = "";
+    private java.lang.String sizeChoiceWhy = "";
+    private android.util.Size highResSize;
+    private android.media.ImageReader highResReader;
+    private volatile boolean highResPending;
+    // The large still is tried in order: biggest 4:3 first, then the next size, then the same
+    // sizes again with the preview in the session. One refusal costs one attempt, not the feature.
+    private android.util.Size[] highResCandidates;
+    private int highResCandidate;
+    private boolean highResWithPreview;
+    private volatile String highResTried = "";
+    private long highResStartedAt;
+    private volatile boolean highResBroken;
+    private volatile boolean lastShotHighRes;
+    private java.lang.String lastPhotoDims = "none";
+    private int curBoxLuma = -1;
+    private int shotLiveLuma = -1;
+    private java.lang.String mapUsed = "plain";
+    private int shotTries;
+    // The photo flashlight: off, or auto when the light is low. He asked for a real control for it.
+    private volatile boolean flashAuto = true;
+    private volatile boolean flashAvailable;
+    private android.widget.CheckBox flashBox;
+    private volatile int flashFires;
+    // Light while recording: the torch held on for the whole take on the back camera, and the
+    // screen held white on the front camera, which has no LED.
+    private volatile boolean videoLight;
+    private android.widget.CheckBox videoLightBox;
+    private volatile boolean torchHeld;
+    private volatile int torchRefusals;
+    private android.view.View screenLight;
+    private volatile int screenLightUses;
+    private float savedBrightness = -1.0f;
+    // Every way a shot can be lost, counted by stage, so his report names the stage instead of
+    // only a number. A stage that was retried and then worked is not a lost photo.
+    private volatile int failCapture, failLargeSave, failOrdSave, failWrite, failLargeSession, failLargeTimeout, failNotReady;
+    private volatile int retriesAfterFailure;
+    private volatile String lastFailStage = "none";
+    private volatile int photoResultWrites;
+    private volatile int autoSettleMode;
+    private long tightSince;
+    private double tightDx;
+    private double tightDy;
+    private volatile int autoSettleRestarts;
+    private volatile boolean autoArmed = true;
+    private volatile int autoArmedCount;
+    private volatile int autoFired;
+    private volatile int autoHeldInBand;
+    private volatile int autoRefused;
+    private volatile int autoWaitedForCamera;
+    private volatile boolean settleArmed;
+    private volatile long outOfBandSince;
+    private volatile int autoFrameDrops;
+    private volatile int stillDetectorFaces;
+    private volatile int stillTurnUsed;
+    private volatile int analysisW;
+    private volatile int analysisH;
+    private volatile int frameNo;
+    private volatile int framesSinceReconfig;
+    private volatile int reconfigCount;
+    private volatile long lastReconfigAt;
+    private final int[] traceNo = new int[10];
+    private final int[] traceCy = new int[10];
+    private final int[] traceRot = new int[10];
+    private volatile int traceN;
+    private volatile int shotFrameNo;
+    private volatile int shotCyPct;
+    private volatile int shotCxPct;
+    private volatile int shotRot;
+    private volatile int speechCutsHeldOff;
+    private volatile int telegramShares;
+    private java.io.File reportFile;
+    private volatile int photoResultFaults;
+    private volatile boolean captureRetryArmed;
+    private volatile boolean retryNormalShot;
+    /** Whether the still itself had a face in it, which is not the same as the live count. */
+    private volatile boolean shotFaceInStill;
     private boolean offBroken;
     private boolean offCueOn;
     private long offCueBlips;
@@ -122,7 +276,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
      */
     private boolean lastSpokenCentred;
     private int speechCutOnFlip;
+    // The centre word is spoken with the tone and protected for a moment, so nothing can cut it.
+    private volatile long centreWordUntil;
+    private volatile int centreWordsSpoken;
+    private volatile int centreWordsProtected;
     private int summarySkippedBusy;
+    private int summaryInterrupts;
+    private java.lang.String heldSpeakKey = "";
+    private long heldSpeakAt;
+    private int speakHeldAtBoundary;
     private int speechLanguageResult = -999;
     private long offCueSpells;
     private static final long OFF_GAP_MS = 900L;
@@ -262,6 +424,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
         @Override // java.lang.Runnable
         public void run() {
             try {
+                long tickNow = android.os.SystemClock.uptimeMillis();
+                if (com.instinct.videorecorder.MainActivity.this.highResPending && tickNow - com.instinct.videorecorder.MainActivity.this.highResStartedAt > 6000L) {
+                    com.instinct.videorecorder.MainActivity.this.highResFailed("no picture in six seconds");
+                }
+                com.instinct.videorecorder.MainActivity.this.checkTilt(tickNow);
                 com.instinct.videorecorder.MainActivity.this.maybeSummarise();
             } catch (java.lang.Throwable th) {
             }
@@ -620,6 +787,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th3) {
         }
         this.ttsReady = true;
+        try {
+            this.tts.setAudioAttributes(speechAttributes());
+            this.logEvent("speech set to the media stream so it follows the headset");
+        } catch (java.lang.Throwable thAttr) {
+            this.logEvent("speech audio attributes refused: " + thAttr);
+        }
         this.logEvent("speech engine " + this.ttsEngine + ", voice " + this.ttsVoiceName + ", language " + this.ttsLang);
         applySpeechLanguage();
     }
@@ -726,6 +899,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } else {
             playShortChime();
         }
+        // The word goes out with the tone, in the same breath. Before this it was only ever
+        // said inside the guidance line, and the state change stopped that line before he
+        // heard it, which is the bug he called out. Now the word is its own utterance and it
+        // is protected for a moment, so no state change and no summary can cut it.
+        this.centreWordUntil = android.os.SystemClock.uptimeMillis() + 1600L;
+        this.centreWordsSpoken++;
+        speak(com.instinct.videorecorder.Lang.tr("Centred."), true);
     }
 
     /**
@@ -758,6 +938,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                         || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) {
                     this.headphonesSeen = true;
                     this.earphoneType = earphoneName(type);
+                    this.earphoneTypeCode = type;
                     return true;
                 }
             }
@@ -798,6 +979,16 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * so nothing can leak into the recording.
      */
     private void onOutputDeviceChanged() {
+        this.routeChanges++;
+        // Every sound is media usage, so the system moves them all when a headset comes or
+        // goes. The speech engine is re-pointed here as well, because it caches its route.
+        try {
+            if (this.tts != null && this.ttsReady) {
+                this.tts.setAudioAttributes(speechAttributes());
+            }
+        } catch (java.lang.Throwable thRoute) {
+        }
+        this.logEvent("audio output changed: " + (headphonesOn() ? earphoneType : "phone speaker") + ", all sounds follow it");
         if (!this.recording) {
             return;
         }
@@ -809,6 +1000,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             stopBeep();
             stopOffCue();
         }
+    }
+
+    /**
+     * The audio attributes every sound effect in this app uses.
+     *
+     * USAGE_MEDIA is the usage Android moves to a Bluetooth headset when one connects. The
+     * shutter used to be built with usage 4, which is USAGE_ALARM, and Android keeps alarms on
+     * the phone's own speaker on purpose, so the shutter stayed behind while everything else
+     * moved. This is the fix: one usage for every sound.
+     */
+    private static android.media.AudioAttributes soundAttributes() {
+        return new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+    }
+
+    /** Speech is media usage too, so the guidance follows the headset with everything else. */
+    private static android.media.AudioAttributes speechAttributes() {
+        return new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build();
     }
 
     /** The short two note chime, played through one track that is reused every time. */
@@ -1049,6 +1263,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         holder.addCallback(this);
         android.widget.FrameLayout frameLayout = new android.widget.FrameLayout(this);
         frameLayout.addView(this.preview, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        // The screen itself is the front camera's light: a white sheet over the preview at full
+        // brightness, shown only while it is wanted.
+        android.view.View white = new android.view.View(this);
+        white.setBackgroundColor(-1);
+        white.setVisibility(android.view.View.GONE);
+        this.screenLight = white;
+        frameLayout.addView(white, new android.widget.FrameLayout.LayoutParams(-1, -1));
         this.root.addView(frameLayout, new android.widget.LinearLayout.LayoutParams(-1, 0, 0.7f));
         this.preview.setImportantForAccessibility(2);
         android.widget.ScrollView scrollView = new android.widget.ScrollView(this);
@@ -1062,6 +1283,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.status.setTextSize(18.0f);
         this.status.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         this.status.setPadding(0, dp(8), 0, dp(8));
+        // The guidance is spoken by the app itself. This line is for a sighted helper, so TalkBack
+        // is kept off it: two voices reading the same sentence is the clash he reported.
+        try {
+            this.status.setAccessibilityLiveRegion(0);
+            this.status.setImportantForAccessibility(2);
+        } catch (java.lang.Throwable th) {
+        }
         linearLayout2.addView(this.status);
         android.widget.LinearLayout linearLayout3 = new android.widget.LinearLayout(this);
         this.recordPanel = linearLayout3;
@@ -1076,6 +1304,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.elapsedView.setVisibility(8);
         linearLayout2.addView(this.elapsedView);
         linearLayout2.addView(this.recordPanel);
+        // The result of the last photo, as real text he can swipe to and read whenever he likes.
+        // It never announces itself: the app's voice says it once at the click, this is the copy
+        // he can go back to. Double tapping it speaks it again in the app's own voice.
+        android.widget.TextView resultView = new android.widget.TextView(this);
+        this.shotResultView = resultView;
+        resultView.setTextSize(18.0f);
+        resultView.setTextColor(-1);
+        resultView.setPadding(0, dp(8), 0, dp(8));
+        resultView.setFocusable(true);
+        resultView.setFocusableInTouchMode(false);
+        resultView.setImportantForAccessibility(1);
+        resultView.setClickable(true);
+        try {
+            resultView.setAccessibilityLiveRegion(0);
+        } catch (java.lang.Throwable th) {
+        }
+        resultView.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                if (com.instinct.videorecorder.MainActivity.this.lastShotText.length() > 0) {
+                    com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.MainActivity.this.lastShotText);
+                }
+            }
+        });
+        android.view.ViewGroup resultParent = (android.view.ViewGroup) this.recordPanel.getParent();
+        if (resultParent != null) {
+            resultParent.addView(resultView, resultParent.indexOfChild(this.recordPanel), new android.widget.LinearLayout.LayoutParams(-1, -2));
+        }
+        showShotResult(com.instinct.videorecorder.Lang.tr("Photo result. No photo yet."));
         android.widget.LinearLayout linearLayout4 = new android.widget.LinearLayout(this);
         this.settingsPanel = linearLayout4;
         linearLayout4.setOrientation(1);
@@ -1186,26 +1443,126 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         });
         this.settingsPanel.addView(this.vibrateBox);
+        android.widget.CheckBox loudCheck = new android.widget.CheckBox(this);
+        this.loudBox = loudCheck;
+        startTilt();
+        trLabel(loudCheck, "Loud mode");
+        this.loudMode = this.prefs.getBoolean("loud", false);
+        this.loudBox.setChecked(this.loudMode);
+        this.loudBox.setTextColor(-1);
+        this.loudBox.setTextSize(18.0f);
+        this.loudBox.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.loudMode = com.instinct.videorecorder.MainActivity.this.loudBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("loud", com.instinct.videorecorder.MainActivity.this.loudMode).commit();
+                com.instinct.videorecorder.MainActivity.this.applyLoud();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.loudMode ? "Loud mode on. Guidance and tones will be as loud as the phone allows." : "Loud mode off."));
+            }
+        });
+        this.settingsPanel.addView(this.loudBox);
+        // His own request: a real switch for the photo flashlight, reachable and labelled, that
+        // reads its state out on focus and on change. Auto by default, because a black photo in a
+        // dark room is the case this is for.
+        android.widget.CheckBox flashCheck = new android.widget.CheckBox(this);
+        this.flashBox = flashCheck;
+        trLabel(flashCheck, "Flashlight for photos");
+        this.flashAuto = this.prefs.getBoolean("flash_auto", true);
+        flashCheck.setChecked(this.flashAuto);
+        flashCheck.setTextColor(-1);
+        flashCheck.setTextSize(18.0f);
+        flashCheck.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {
+            @Override // android.view.View.OnFocusChangeListener
+            public void onFocusChange(android.view.View view, boolean hasFocus) {
+                if (hasFocus) {
+                    com.instinct.videorecorder.MainActivity.this.updateFlashLabel();
+                }
+            }
+        });
+        flashCheck.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.flashAuto = com.instinct.videorecorder.MainActivity.this.flashBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("flash_auto", com.instinct.videorecorder.MainActivity.this.flashAuto).commit();
+                com.instinct.videorecorder.MainActivity.this.updateFlashLabel();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.flashAuto
+                        ? "Flashlight on auto. It fires only when the light is low."
+                        : "Flashlight off."));
+            }
+        });
+        this.updateFlashLabel();
+        this.settingsPanel.addView(flashCheck);
+        // The light while recording: torch on the back camera, white screen on the front one.
+        android.widget.CheckBox videoLightCheck = new android.widget.CheckBox(this);
+        this.videoLightBox = videoLightCheck;
+        trLabel(videoLightCheck, "Keep a light on while recording");
+        this.videoLight = this.prefs.getBoolean("video_light", false);
+        videoLightCheck.setChecked(this.videoLight);
+        videoLightCheck.setTextColor(-1);
+        videoLightCheck.setTextSize(18.0f);
+        videoLightCheck.setOnFocusChangeListener(new android.view.View.OnFocusChangeListener() {
+            @Override // android.view.View.OnFocusChangeListener
+            public void onFocusChange(android.view.View view, boolean hasFocus) {
+                if (hasFocus) {
+                    com.instinct.videorecorder.MainActivity.this.updateVideoLightLabel();
+                }
+            }
+        });
+        videoLightCheck.setOnClickListener(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.videoLight = com.instinct.videorecorder.MainActivity.this.videoLightBox.isChecked();
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putBoolean("video_light", com.instinct.videorecorder.MainActivity.this.videoLight).commit();
+                com.instinct.videorecorder.MainActivity.this.updateVideoLightLabel();
+                com.instinct.videorecorder.MainActivity.this.applyVideoLight();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(com.instinct.videorecorder.MainActivity.this.videoLight
+                        ? "Light while recording on. The back camera keeps its light on, the front camera turns the screen white."
+                        : "Light while recording off."));
+            }
+        });
+        this.updateVideoLightLabel();
+        this.settingsPanel.addView(videoLightCheck);
+        // How long the face must hold still before the automatic shot fires.
+        android.widget.TextView settleLabel = new android.widget.TextView(this);
+        trLabel(settleLabel, "Automatic photo wait");
+        settleLabel.setTextColor(-3355444);
+        settleLabel.setTextSize(16.0f);
+        this.settingsPanel.addView(settleLabel);
+        this.autoSettleMode = this.prefs.getInt("auto_settle", 1);
+        android.widget.Spinner settleSpinner = new android.widget.Spinner(this);
+        android.widget.ArrayAdapter settleAdapter = new android.widget.ArrayAdapter(this, android.R.layout.simple_spinner_item, trAll(AUTO_SETTLE_UI));
+        settleAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        settleSpinner.setAdapter((android.widget.SpinnerAdapter) settleAdapter);
+        settleSpinner.setSelection(this.autoSettleMode);
+        settleSpinner.setContentDescription(com.instinct.videorecorder.Lang.tr(this.autoSettleMode == 0
+                ? "Automatic photo wait: quick, about half a second"
+                : "Automatic photo wait: a few seconds, until the face is steady"));
+        settleSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onItemSelected(android.widget.AdapterView<?> adapterView, android.view.View view, int i, long j) {
+                if (com.instinct.videorecorder.MainActivity.this.relabelling) {
+                    return;
+                }
+                com.instinct.videorecorder.MainActivity.this.autoSettleMode = i;
+                com.instinct.videorecorder.MainActivity.this.prefs.edit().putInt("auto_settle", i).commit();
+                com.instinct.videorecorder.MainActivity.this.noteTouch();
+                com.instinct.videorecorder.MainActivity.this.say(com.instinct.videorecorder.Lang.tr(i == 0
+                        ? "Automatic photo wait: quick, about half a second."
+                        : "Automatic photo wait: a few seconds, until your face is steady."));
+            }
+
+            @Override // android.widget.AdapterView.OnItemSelectedListener
+            public void onNothingSelected(android.widget.AdapterView<?> adapterView) {
+            }
+        });
+        this.settingsPanel.addView(settleSpinner);
         // The old "Swap left and right" checkbox is gone: it was impossible to explain to a blind
         // user, and getting it wrong flips every left and right instruction. The app now always
         // mirrors the front camera, which is the setting that was correct on his phone.
         this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
-        this.btnSaveSpot = addButton(this.recordPanel, "Save my good spot");
-        this.btnSpotBack = addButton(this.recordPanel, "Go back to my spot");
-        this.btnSaveSpot.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.3
-            @Override // android.view.View.OnClickListener
-            public void onClick(android.view.View view) {
-                com.instinct.videorecorder.MainActivity.this.saveSpot();
-            }
-        }));
-        this.btnSpotBack.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.4
-            @Override // android.view.View.OnClickListener
-            public void onClick(android.view.View view) {
-                com.instinct.videorecorder.MainActivity.this.spotBack();
-            }
-        }));
         this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
         this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
+        this.btnFullReport = addButton(this.recordPanel, "Send full diagnostic report");
         android.view.ViewGroup reportParent = (android.view.ViewGroup) this.btnReport.getParent();
         if (reportParent != null) {
             reportParent.removeView(this.btnReport);
@@ -1225,6 +1582,73 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 mainActivity.facing = mainActivity.facing == 1 ? 0 : 1;
                 com.instinct.videorecorder.MainActivity.this.updateFlipLabel();
                 com.instinct.videorecorder.MainActivity.this.openCamera();
+            }
+        }));
+        // The mode switch sits beside the camera switch and behaves the same way: the label
+        // names the mode it will put him into. Video is the default on every open.
+        this.btnMode = addButton(this.recordPanel, "Photo mode");
+        this.btnMode.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.setPhotoMode(!com.instinct.videorecorder.MainActivity.this.photoMode);
+            }
+        }));
+        this.btnAuto = addButton(this.recordPanel, "Auto photo off");
+        this.btnAuto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.setAutoPhoto(!com.instinct.videorecorder.MainActivity.this.autoPhoto);
+            }
+        }));
+        this.btnShot = addButton(this.recordPanel, "Take a photo");
+        this.btnShot.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.takePhoto();
+            }
+        }));
+        // A photo stays inside the app until he saves it. Nothing goes into the gallery by itself.
+        // The way out of the silence after a shot: his own press puts the guidance back on.
+        this.btnAnotherPhoto = addButton(this.recordPanel, "Take another photo");
+        this.btnAnotherPhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.resumeGuidance();
+            }
+        }));
+        this.btnSavePhoto = addButton(this.recordPanel, "Save photo to phone");
+        this.btnSavePhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.saveLastPhoto();
+            }
+        }));
+        this.btnDelPhoto = addButton(this.recordPanel, "Delete the last photo");
+        this.btnDelPhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.deleteLastPhoto();
+            }
+        }));
+        this.btnSharePhoto = addButton(this.recordPanel, "Share photo");
+        this.btnSharePhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareLastPhoto();
+            }
+        }));
+        this.btnNamePhoto = addButton(this.recordPanel, "Name this photo");
+        this.btnNamePhoto.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.nameLastPhoto();
+            }
+        }));
+        this.btnShareRec = addButton(this.recordPanel, "Share the last recording");
+        this.btnShareRec.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareLastRecording();
             }
         }));
         this.btnStart.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.7
@@ -1269,12 +1693,65 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.shareReport();
             }
         }));
+        this.btnFullReport.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.shareFullReport();
+            }
+        }));
         android.widget.LinearLayout linearLayout5 = new android.widget.LinearLayout(this);
         this.resultPanel = linearLayout5;
         linearLayout5.setOrientation(1);
         this.resultPanel.setVisibility(8);
         linearLayout2.addView(this.resultPanel);
-        linearLayout2.addView(this.settingsPanel);
+        // ---- Settings screen ----------------------------------------------------------
+        android.widget.LinearLayout screen = new android.widget.LinearLayout(this);
+        this.settingsScreen = screen;
+        screen.setOrientation(1);
+        screen.setVisibility(8);
+        android.widget.TextView heading = new android.widget.TextView(this);
+        this.settingsHeading = heading;
+        heading.setText(com.instinct.videorecorder.Lang.tr("Settings"));
+        heading.setContentDescription(com.instinct.videorecorder.Lang.tr("Settings"));
+        heading.setTextColor(-1);
+        heading.setTextSize(22.0f);
+        heading.setFocusable(true);
+        heading.setFocusableInTouchMode(true);
+        screen.addView(heading);
+        android.widget.Button back = addButton(screen, "Back to the main screen");
+        this.btnSettingsBack = back;
+        back.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.showSettings(false);
+            }
+        }));
+        // The settings panel and the four report and helper buttons move in here.
+        if (this.settingsPanel.getParent() != null) {
+            ((android.view.ViewGroup) this.settingsPanel.getParent()).removeView(this.settingsPanel);
+        }
+        screen.addView(this.settingsPanel);
+        android.view.View[] intoSettings = new android.view.View[]{this.btnAuto, this.btnWhere, this.btnDiagnose, this.btnReport, this.btnFullReport};
+        for (int si = 0; si < intoSettings.length; si++) {
+            if (intoSettings[si] != null && intoSettings[si].getParent() != null) {
+                ((android.view.ViewGroup) intoSettings[si].getParent()).removeView(intoSettings[si]);
+            }
+            if (intoSettings[si] != null) {
+                screen.addView(intoSettings[si]);
+            }
+        }
+        linearLayout2.addView(screen);
+        // The one door to it, at the top of the main screen above the mode switches.
+        android.widget.Button settingsButton = addButton(this.recordPanel, "Settings");
+        this.btnSettings = settingsButton;
+        this.recordPanel.removeView(settingsButton);
+        this.recordPanel.addView(settingsButton, 0, new android.widget.LinearLayout.LayoutParams(-1, dp(52)));
+        settingsButton.setOnClickListener(click(new android.view.View.OnClickListener() {
+            @Override // android.view.View.OnClickListener
+            public void onClick(android.view.View view) {
+                com.instinct.videorecorder.MainActivity.this.showSettings(true);
+            }
+        }));
         android.widget.VideoView videoView = new android.widget.VideoView(this);
         this.player = videoView;
         videoView.setLayoutParams(new android.widget.LinearLayout.LayoutParams(-1, dp(220)));
@@ -1374,7 +1851,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile boolean finished;
     private android.media.AudioDeviceCallback audioDeviceCallback;
     private int quietSkips;
-    private long lastSpotSayAt;
     private int cropPassHits;
     private final com.instinct.videorecorder.CentreCueGate cueGate = new com.instinct.videorecorder.CentreCueGate();
     private android.media.AudioTrack chimeTrack;
@@ -1386,6 +1862,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
     static final java.lang.String[] QUALITY_UI = {"High, 1080p", "Medium, 720p", "Low, 480p"};
     static final java.lang.String[] REPEAT_UI = {"As fast as possible", "Every 1 second", "Every 2 seconds", "Every 4 seconds"};
     static final java.lang.String[] LANG_UI = {"English", "Hindi", "Gujarati"};
+
+    /** Opens or closes the Settings screen. Nothing is hidden behind a gesture. */
+    private void showSettings(boolean on) {
+        if (this.settingsScreen == null || this.recordPanel == null) {
+            return;
+        }
+        if (on) {
+            this.resultWasVisible = this.resultPanel != null && this.resultPanel.getVisibility() == 0;
+            this.recordPanel.setVisibility(8);
+            if (this.resultPanel != null) {
+                this.resultPanel.setVisibility(8);
+            }
+            this.settingsScreen.setVisibility(0);
+            say(com.instinct.videorecorder.Lang.tr("Settings."));
+            if (this.settingsHeading != null) {
+                this.settingsHeading.requestFocus();
+            }
+        } else {
+            this.settingsScreen.setVisibility(8);
+            this.recordPanel.setVisibility(0);
+            if (this.resultWasVisible && this.resultPanel != null) {
+                this.resultPanel.setVisibility(0);
+            }
+            say(com.instinct.videorecorder.Lang.tr("Main screen."));
+            if (this.btnSettings != null) {
+                this.btnSettings.requestFocus();
+            }
+        }
+    }
 
     private void trLabel(android.widget.TextView textView, java.lang.String str) {
         textView.setText(com.instinct.videorecorder.Lang.tr(str));
@@ -1497,7 +2002,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.lastSummary = "";
         this.spokenKey = "";
         this.pendingCountText = "";
-        this.pendingSpotText = "";
         this.status.setText("");
         say(com.instinct.videorecorder.Lang.tr(i2 == com.instinct.videorecorder.Lang.HI ? "Guidance will now be spoken in Hindi." : i2 == com.instinct.videorecorder.Lang.GU ? "Guidance will now be spoken in Gujarati." : "Guidance will now be spoken in English."));
     }
@@ -1529,43 +2033,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /** Saves where and how far he is now, so he can be walked back to it later. */
-    private void saveSpot() {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (this.lastFaceAt == 0 || now - this.lastFaceAt > 2500L) {
-            say(com.instinct.videorecorder.Lang.tr("No face to save yet. Point the camera at your face, wait for the tone, then press Save my good spot again."));
-            return;
-        }
-        com.instinct.videorecorder.MpFaceMesh.Mesh m = this.lastMesh;
-        double dist = (m != null && m.found) ? m.distanceCm : 0.0d;
-        this.prefs.edit()
-                .putFloat("spot_cx", (float) this.lastBestCx)
-                .putFloat("spot_cy", (float) this.lastBestCy)
-                .putFloat("spot_w", (float) this.lastBestW)
-                .putFloat("spot_dist", (float) dist)
-                .putString("spot_dist_src", this.distanceCheck.using() ? "matrix" : "eyes")
-                .putInt("spot_cam", this.facing)
-                .apply();
-        logEvent("good spot saved");
-        say(com.instinct.videorecorder.Lang.tr("Spot saved. ") + com.instinct.videorecorder.Talk.spotSavedWords(this.lastBestCx, this.lastBestCy, dist));
-    }
-
-    /** Starts walking him back to the saved spot for thirty seconds. */
-    private void spotBack() {
-        if (!this.prefs.contains("spot_cx")) {
-            say(com.instinct.videorecorder.Lang.tr("No spot saved yet. Press Save my good spot when the framing is good."));
-            return;
-        }
-        this.spotCoaching = true;
-        this.spotCoachingUntil = android.os.SystemClock.uptimeMillis() + 30000L;
-        this.spotSpokenKey = "";
-        logEvent("following the saved spot");
-        java.lang.String extra = "";
-        int cam = this.prefs.getInt("spot_cam", this.facing);
-        if (cam != this.facing) {
-            extra = com.instinct.videorecorder.Lang.tr(cam == 1 ? " It was saved on the front camera." : " It was saved on the back camera.");
-        }
-        say(com.instinct.videorecorder.Lang.tr("Following your saved spot for 30 seconds.") + extra);
-    }
 
     /**
      * Speaks a line that must wait its turn behind the guidance: the status sentence, the
@@ -1608,12 +2075,23 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    /**
+     * One voice: the app's own, whether or not TalkBack is on.
+     *
+     * He asked for this in so many words: the app speaks the guidance, TalkBack stops speaking it.
+     * TalkBack still reads the buttons and the controls, which is how he navigates; it is only the
+     * guidance that comes from here. The accessibility announcement is now the fallback for the
+     * one case where the app's own voice is not ready yet, never a second voice beside it.
+     */
     public void say(java.lang.String str) {
-        android.speech.tts.TextToSpeech textToSpeech;
         this.status.setText(str);
-        this.status.announceForAccessibility(str);
-        if (!this.talkBackOn && this.ttsReady && (textToSpeech = this.tts) != null) {
-            textToSpeech.speak(str, 0, null, "vr");
+        android.speech.tts.TextToSpeech textToSpeech = this.tts;
+        if (this.ttsReady && textToSpeech != null) {
+            this.utterSeq++;
+            this.lastSpeakChars = str.length();
+            textToSpeech.speak(str, 0, null, "vr" + this.utterSeq);
+        } else {
+            this.status.announceForAccessibility(str);
         }
         this.lastSayAt = android.os.SystemClock.uptimeMillis();
     }
@@ -1645,6 +2123,62 @@ public class MainActivity extends android.app.Activity implements android.view.S
         } catch (java.lang.Throwable th) {
             sb.append("App: version could not be read\n");
         }
+        // Answers first: a report that gets cut in transit must cost us detail, not answers.
+        sb.append("ANSWERS FIRST\n");
+        sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
+        sb.append("Move tone: centred ").append(660).append(" Hz steady, off-centre ").append(220).append(" Hz blip, both mono so any route or speaker carries them, no panning anywhere\n");
+        sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
+        sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
+        sb.append("Speech cuts held off because the line had just started: ").append(this.speechCutsHeldOff).append(" times\n");
+        sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
+        sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
+        sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
+        sb.append("Automatic photo: armed ").append(this.autoArmedCount).append(" times, fired ").append(this.autoFired)
+                .append(" times, refused by the camera ").append(this.autoRefused)
+                .append(", held back while the face stayed in the band ").append(this.autoHeldInBand)
+                .append(" times, frames waited because the camera was busy ").append(this.autoWaitedForCamera)
+                .append(", frames where the face box dropped out ").append(this.autoFrameDrops)
+                .append(", photos actually written ").append(this.photosTaken)
+                .append(", counters agree ").append(this.autoFired <= this.photosTaken ? "yes" : "NO, more fires than photos").append("\n");
+        sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
+                .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
+        sb.append("Report shares sent straight to Telegram: ").append(this.telegramShares).append(" times (the chooser is used only when Telegram is missing)\n");
+        sb.append("Still photo turned before analysis: ").append(this.stillTurnUsed).append(" degrees (EXIF plus the quarter turn the frame needs)\n");
+        sb.append("Face found in the still by the detector: ").append(this.stillDetectorFaces).append(" times (used only when the live box was lost at the shot)\n");
+        sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
+        sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
+        sb.append("Guidance voice: the app's own engine only; accessibility announcements only while the engine is not ready\n");
+        sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
+        sb.append("Centre now: ").append(this.centredNow ? "inside the band" : "outside the band").append(", across ").append(pct(this.curDx)).append(", down ").append(pct(this.curDy)).append(", entries ").append(this.centredEntries).append(", tone ").append(this.centredTones).append(", off blips ").append(this.offCueBlips).append(", dark warning ").append(this.darkState ? "on" : "off").append("\n");
+        sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
+        sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append("\n");
+        sb.append("High resolution JPEG sizes: ").append(this.highResList.length() > 0 ? this.highResList : "not read yet").append("\n");
+        sb.append("Face mapping on the still: ").append(this.mapUsed).append(", live face light at the shot ").append(this.shotLiveLuma).append("\n");
+        sb.append("Last photo written: ").append(this.lastPhotoDims).append(", via ").append(this.lastShotHighRes ? "the large still" : "the ordinary capture").append("\n");
+        sb.append("Large still attempts this session: ").append(this.highResTried.length() == 0 ? "none yet" : this.highResTried).append("\n");
+        sb.append("Large still size: ").append(this.highResSize == null ? "none offered by the camera" : this.highResSize.getWidth() + "x" + this.highResSize.getHeight()).append(", path ").append(this.highResBroken ? "given up for this session after a failure" : "in use").append("\n");
+        sb.append("Ordinary still size, used only when the large still is unavailable: ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", because ").append(this.sizeChoiceWhy.length() > 0 ? this.sizeChoiceWhy : "not chosen yet").append("\n");
+        sb.append("Flashlight: ").append(!this.flashAvailable ? "this camera has no flash" : (this.flashAuto ? "auto, fires when the light is under 80" : "off"))
+                .append(", fires so far ").append(this.flashFires).append(", camera in use ").append(this.facing == 1 ? "front" : "back").append("\n");
+        sb.append("Sound route: every sound uses the media stream so it follows the connected device - earphones now ")
+                .append(this.headphonesOn() ? this.earphoneType : "none, the phone speaker")
+                .append(", route changes seen ").append(this.routeChanges).append("\n");
+        sb.append("Light while recording: ").append(this.videoLight ? "on" : "off")
+                .append(", torch held now ").append(this.torchHeld ? "yes" : "no")
+                .append(", torch refused ").append(this.torchRefusals).append(" times")
+                .append(", screen light used ").append(this.screenLightUses).append(" times")
+                .append(", camera in use ").append(this.facing == 1 ? "front, no LED" : "back").append("\n");
+        sb.append("Photo failures: ").append(this.photosFailed).append(" lost of ").append(this.photosTaken + this.photosFailed)
+                .append(" attempts, by stage - capture request ").append(this.failCapture)
+                .append(", large still save ").append(this.failLargeSave)
+                .append(", ordinary save ").append(this.failOrdSave)
+                .append(", file write ").append(this.failWrite)
+                .append(", large still session refused ").append(this.failLargeSession)
+                .append(", no picture in six seconds ").append(this.failLargeTimeout)
+                .append(", photo mode never came back ").append(this.failNotReady)
+                .append(", silent retries that then worked ").append(this.retriesAfterFailure)
+                .append(", last stage ").append(this.lastFailStage).append("\n");
+        sb.append("END OF ANSWERS\n");
         sb.append("Phone: ").append(android.os.Build.MANUFACTURER).append(" ").append(android.os.Build.MODEL).append(", Android ").append(android.os.Build.VERSION.RELEASE).append(" (SDK ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
         com.instinct.videorecorder.MpFaceMlKit mlkitReport = this.mlkit;
         sb.append("ML Kit detector: ").append(mlkitReport == null ? "not created" : mlkitReport.status)
@@ -1762,16 +2296,37 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.lastBoxAt == 0) {
             boxReport = "none, no face box has been seen yet";
         } else if (liveBoxNow) {
-            boxReport = boxWhere + ", fresh this frame";
+            boxReport = "frame #" + this.frameNo + ", " + boxWhere + ", fresh this frame, source the tracker fed by the face detector";
         } else {
-            boxReport = "no live face box now, so this verdict is not a position at all; the last box was " + boxWhere + ", seen " + secs(boxAgeMs) + " s ago, and the offsets below come from that box";
+            boxReport = "no live face box now, so this verdict is not a position at all; the last box was frame #" + this.frameNo + ", " + boxWhere + ", seen " + secs(boxAgeMs) + " s ago, and the offsets below come from that box";
         }
+        sb.append("Analysis frame the offsets are measured on: ").append(this.analysisW).append(" wide by ").append(this.analysisH).append(" tall, target line at ")
+                .append(java.lang.Math.round(0.5d * this.analysisW)).append(" px across and ").append(java.lang.Math.round(com.instinct.videorecorder.Guide.TARGET_Y * this.analysisH)).append(" px down; preview surface is ")
+                .append(this.previewWidth).append("x").append(this.previewHeight).append("\n");
+        java.lang.StringBuilder trace = new java.lang.StringBuilder();
+        int tn = this.traceN;
+        int shown = tn < 10 ? tn : 10;
+        for (int tk = 0; tk < shown; tk++) {
+            int slot = (tn - 1 - tk) % 10;
+            if (slot < 0) {
+                slot = slot + 10;
+            }
+            if (tk > 0) {
+                trace.append(' ');
+            }
+            trace.append('#').append(this.traceNo[slot]).append(':').append(this.traceCy[slot]).append('%');
+        }
+        sb.append("Vertical centre of the tracked box, newest first, as frame number then per cent down the frame: ").append(shown == 0 ? "no frame analysed yet" : trace.toString())
+                .append("; camera opened or reconfigured ").append(this.reconfigCount).append(" times, last one ").append(this.lastReconfigAt == 0 ? "never" : secs(ageMs(uptimeMillis, this.lastReconfigAt)) + " s ago")
+                .append(", ").append(this.framesSinceReconfig).append(" frames analysed since that restart out of ").append(this.frameNo).append(" in all\n");
         sb.append("Centre: inside tolerance ").append(this.centredNow ? "yes" : "no")
                 .append(" (tolerance across plus or minus ").append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * 1000.0d) / 10.0d).append(" per cent of the width, ")
                 .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_X * (this.previewWidth > 0 ? this.previewWidth : 640))).append(" px on a ").append(this.previewWidth > 0 ? this.previewWidth : 640).append(" px wide frame, and down plus or minus ")
                 .append(java.lang.Math.round(com.instinct.videorecorder.Guide.DEAD_Y * 1000.0d) / 10.0d).append(" per cent, size ignored)")
                 .append(", raw guidance key ").append(this.lastVerdictKey.length() == 0 ? "none yet" : "\"" + this.lastVerdictKey + "\"")
-                .append(", face box the verdict was made on ").append(boxReport)
+                .append(", face box from the most recent analysed frame ").append(boxReport)
+                .append(" (in pixels: ").append(java.lang.Math.round(this.lastBoxX * this.analysisW)).append(", ").append(java.lang.Math.round(this.lastBoxY * this.analysisH))
+                .append(" size ").append(java.lang.Math.round(this.lastBoxW * this.analysisW)).append(" by ").append(java.lang.Math.round(this.lastBoxH * this.analysisH)).append(")")
                 .append(", across offset ").append(java.lang.Math.round(this.lastOffsetX * 100.0d)).append("% (")
                 .append(java.lang.Math.round(this.lastOffsetPxX)).append(" px) from the middle")
                 .append(", down offset ").append(java.lang.Math.round(this.lastOffsetY * 100.0d)).append("% (")
@@ -1828,6 +2383,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     .append(", ").append(this.segRuns).append(" runs since the camera opened");
         }
         sb.append("\n");
+        int firstFact = java.lang.Math.max(0, this.photoFacts.size() - 3);
+        for (int pi = firstFact; pi < this.photoFacts.size(); pi++) {
+            sb.append("Photo ").append(pi + 1).append(" of ").append(this.photoFacts.size()).append(": ").append(this.photoFacts.get(pi)).append("\n");
+        }
+        sb.append("Photo mode: ").append(this.photoMode ? "on" : "off").append(", auto ").append(this.autoPhoto ? "on" : "off").append(", still size ").append(this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()).append(", photos taken ").append(this.photosTaken).append(", failed ").append(this.photosFailed).append(", last ").append(this.lastPhotoName == null ? "none" : this.lastPhotoName).append("\n");
         sb.append("Earphones: ").append(headphonesOn() ? this.earphoneType + ", so during a take both tones play into them and the microphone stays clean" : "none connected, so during a take neither tone plays and the short centred chime is used instead").append(this.headphonesSeen ? ", earphones have been seen this session" : "").append("\n");
         sb.append("Small drifts kept quiet: ").append(this.quietSkips).append(" times, the tone and the vibration still fired\n");
         sb.append("Centre crop pass: ").append(this.cropPassRuns).append(" runs, ").append(this.cropPassHits).append(" found a face, runs only when the first look finds nothing, at most every third frame, and only above 5.5 analyses a second").append("\n");
@@ -1866,9 +2426,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         sb.append("Vibration: ").append(this.vibrateOn ? "on" : "off").append(this.vibrator == null || !this.vibrator.hasVibrator() ? ", no vibrator on this phone" : "").append(", saved on disk: ").append(vibrateSaved ? "on" : "off").append(", check box: ").append(this.vibrateBox != null && this.vibrateBox.isChecked() ? "on" : "off").append("\n");
         sb.append("Faces in frame: ").append(this.faceCountNow).append(this.faceCountNow == 1 ? " (one face, the ordinary guidance applies)" : this.faceCountNow == 0 ? " (no face)" : " (the count is said when it changes)").append(this.faceCountSpokeAt == 0 ? "" : ", count last said " + secs(ageMs(uptimeMillis, this.faceCountSpokeAt)) + " s ago").append("\n");
-        if (this.prefs.contains("spot_cx")) {
-            sb.append("Saved spot: ").append(com.instinct.videorecorder.Talk.spotSavedWords(this.prefs.getFloat("spot_cx", 0.5f), this.prefs.getFloat("spot_cy", 0.45f), this.prefs.getFloat("spot_dist", 0.0f))).append(" saved on the ").append(this.prefs.getInt("spot_cam", this.facing) == 1 ? "front" : "back").append(" camera").append(this.spotCoaching ? ", following it now" : "").append("\n");
-        } else {
+        {
             sb.append("Saved spot: none saved yet\n");
         }
         sb.append("Recent events:\n");
@@ -1880,10 +2438,83 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     /* JADX INFO: Access modifiers changed from: private */
+    /** The uncapped report, for when the short one is not enough. Shared in parts if it is huge. */
+    /**
+     * The full report goes as a plain text FILE, never as an image and never truncated.
+     *
+     * He is blind, so the file is for whoever reads it for him, and a text file carries every
+     * number exactly. The old version put the whole report in the share text, which the receiving
+     * app cut off part way, so it is written to a file and shared as that file.
+     */
+    public void shareFullReport() {
+        java.lang.String str;
+        try {
+            str = buildReport();
+        } catch (java.lang.Throwable th) {
+            str = "The report could not be built: " + th;
+        }
+        java.io.File file = null;
+        try {
+            java.io.File dir = getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS);
+            if (dir == null) {
+                dir = new java.io.File(getFilesDir(), "reports");
+            }
+            dir.mkdirs();
+            java.lang.String stamp = new java.text.SimpleDateFormat("d MMM h-mm a", java.util.Locale.US).format(new java.util.Date());
+            file = new java.io.File(dir, "Recorder report " + stamp + ".txt");
+            java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+            out.write(str.getBytes("UTF-8"));
+            out.flush();
+            out.close();
+            this.reportFile = file;
+            logEvent("full report written to " + file.getAbsolutePath() + ", " + str.length() + " characters");
+        } catch (java.lang.Throwable thFile) {
+            android.util.Log.w(TAG, "report file failed", thFile);
+            file = null;
+        }
+        if (file != null) {
+            say(com.instinct.videorecorder.Lang.tr("The full report is saved as a text file called ")
+                    + file.getName() + com.instinct.videorecorder.Lang.tr(", and Telegram is open. Press send."));
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            android.content.Intent fileIntent = new android.content.Intent("android.intent.action.SEND");
+            fileIntent.setType("text/plain");
+            try {
+                fileIntent.putExtra("android.intent.extra.STREAM", com.instinct.videorecorder.ShareProvider.uriFor(file, "text/plain"));
+            } catch (java.lang.Throwable thUri) {
+                fileIntent = null;
+            }
+            if (fileIntent == null || !shareToTelegram(fileIntent)) {
+                shareFile(file, "text/plain", "Send the full diagnostic report");
+            }
+            return;
+        }
+        try {
+            android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+            intent.setType("text/plain");
+            intent.putExtra("android.content.Intent.EXTRA_SUBJECT", "Video recorder full diagnostic report");
+            intent.putExtra("android.content.Intent.EXTRA_TEXT", str);
+            startActivity(android.content.Intent.createChooser(intent, "Send full diagnostic report"));
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            say(com.instinct.videorecorder.Lang.tr("The report file could not be written, so the report is in the share sheet as text instead."));
+        } catch (java.lang.Throwable th2) {
+            say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
+        }
+    }
+
     public void shareReport() {
         java.lang.String str;
         try {
             str = buildReport();
+            // The route to him caps a message at 4096 characters, and both reports we received
+            // stopped dead at exactly that. The answers are at the top now, so a cut costs detail.
+            // Cutting here, on a line boundary, means nothing is lost silently mid-sentence.
+            if (str.length() > 4000) {
+                int cut = str.lastIndexOf('\n', 3900);
+                if (cut < 2000) {
+                    cut = 3900;
+                }
+                str = str.substring(0, cut) + "\nReport shortened to fit the message limit. Press Send full diagnostic report for the rest.\n";
+            }
         } catch (java.lang.Throwable th) {
             str = "The report could not be built: " + th;
         }
@@ -1892,9 +2523,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
             intent.setType("text/plain");
             intent.putExtra("android.intent.extra.SUBJECT", "Video recorder diagnostic report");
             intent.putExtra("android.intent.extra.TEXT", str);
-            startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
+            if (!shareToTelegram(intent)) {
+                startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
+            }
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            say(com.instinct.videorecorder.Lang.tr("Report ready. Choose WhatsApp to send it."));
+            say(com.instinct.videorecorder.Lang.tr("Report ready in Telegram. Press send."));
         } catch (java.lang.Throwable th2) {
             android.util.Log.w(TAG, "share report failed", th2);
             say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
@@ -2054,42 +2687,78 @@ public class MainActivity extends android.app.Activity implements android.view.S
         return com.instinct.videorecorder.Talk.summarySentence(this.lastVerdictKey, m != null && m.found, m == null ? 0.0d : m.distanceCm, this.distState, seg != null && seg.ok, seg != null && seg.ok && seg.backlit, this.darkState, this.yawState, this.pitchState, this.rollState);
     }
 
+    /**
+     * The camera report, spoken on demand.
+     *
+     * It used to be put on the shared speech queue, which the guidance flushes with every line
+     * and the centred-state change stops outright, so he never heard it. It now stops the voice,
+     * speaks the verdict first, then three or four short lines, and holds the guidance's speech
+     * for twenty seconds so nothing can cut it. The tones, the shutter and the vibration are
+     * untouched; only speech waits.
+     */
     public void speakDiagnostics() {
-        this.quietUntil = android.os.SystemClock.uptimeMillis() + 18000;
+        long now = android.os.SystemClock.uptimeMillis();
+        this.diagnosticUntil = now + 22000L;
         try {
-            java.lang.StringBuilder sb = new java.lang.StringBuilder();
-            sb.append(detectorLine()).append(". ");
-            long uptimeMillis = android.os.SystemClock.uptimeMillis();
-            if (this.lastFrameMs != 0 && uptimeMillis - this.lastFrameMs <= 3000) {
-                sb.append("Camera frames arriving, ").append(this.previewWidth).append(" by ").append(this.previewHeight).append(". ");
-            } else {
-                sb.append("No camera frames arriving. ");
+            java.lang.String[] lines = diagnosticLines();
+            android.speech.tts.TextToSpeech engine = this.tts;
+            if (engine != null && this.ttsReady) {
+                try {
+                    engine.stop();
+                } catch (java.lang.Throwable th) {
+                }
             }
-            sb.append("Brightness ").append(this.lastLuma).append(". ");
-            com.instinct.videorecorder.MainActivity.Snap snap = this.snap;
-            if (snap != null && snap.boxes > 0) {
-                sb.append("Faces found ").append(snap.boxes).append(", tracked face about ").append(java.lang.Math.round(snap.w * 100.0d)).append(" percent wide, at ").append(java.lang.Math.round(snap.cx * 100.0d)).append(" percent across and ").append(java.lang.Math.round(snap.cy * 100.0d)).append(" percent down. ");
-            } else {
-                sb.append("No face found in the last frame. ");
+            int chars = 0;
+            this.diagUtterStart = this.utterSeq + 1;
+            for (int i = 0; i < lines.length; i++) {
+                java.lang.String line = lines[i];
+                if (line == null || line.length() == 0) {
+                    continue;
+                }
+                chars += line.length();
+                this.utterSeq++;
+                java.lang.String id = "vrd" + this.utterSeq;
+                this.lastSpeakAt = android.os.SystemClock.uptimeMillis();
+                this.lastSpeakChars = line.length();
+                this.lastSayAt = this.lastSpeakAt;
+                if (engine != null && this.ttsReady) {
+                    engine.speak(line, i == 0 ? 0 : 1, null, id);
+                } else {
+                    this.status.setText(line);
+                    this.status.announceForAccessibility(line);
+                }
             }
-            com.instinct.videorecorder.MpFaceMesh.Mesh spokenMesh = this.lastMesh;
-            if (spokenMesh != null && spokenMesh.found && spokenMesh.distanceCm > 0.0d) {
-                sb.append("Face about ").append(java.lang.Math.round(spokenMesh.distanceCm)).append(" centimetres away, ").append(com.instinct.videorecorder.Talk.distanceWords(spokenMesh.distanceCm)).append(". ");
-            }
-            com.instinct.videorecorder.MpSeg.Reading spokenSeg = this.lastSeg;
-            if (spokenSeg != null && spokenSeg.ok) {
-                sb.append(spokenSeg.backlit ? "The light is behind you. " : "The light on your face is good. ");
-                sb.append("Person fills ").append(java.lang.Math.round(spokenSeg.personFraction * 100.0d)).append(" percent of the picture, face light ").append(spokenSeg.personLuma).append(", room light ").append(spokenSeg.backgroundLuma).append(". ");
-            } else {
-                sb.append("No light reading yet. ");
-            }
-            sb.append("Guidance changed ").append(guideChangesLast10s()).append(" times in the last 10 seconds. ");
-            sb.append(this.recording ? "Recording now. " : "");
-            sb.append("Guidance: ").append(this.lastVerdictText == null ? "none yet." : this.lastVerdictText);
-            sayQueued(sb.toString());
-        } catch (java.lang.Throwable th) {
-            sayQueued(com.instinct.videorecorder.Lang.tr("The camera report could not be read."));
+            this.diagChars = chars;
+            this.status.setText(lines.length > 0 ? lines[0] : "");
+            logEvent("camera report spoken: " + lines.length + " lines, " + chars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq + ", voice " + (this.ttsReady ? "app engine" : "TalkBack announcement"));
+        } catch (java.lang.Throwable th2) {
+            this.status.setText(com.instinct.videorecorder.Lang.tr("The camera report could not be read."));
+            this.status.announceForAccessibility(com.instinct.videorecorder.Lang.tr("The camera report could not be read."));
+            logEvent("camera report failed: " + th2);
         }
+    }
+
+    /** Four short lines, all in his language, the verdict first. */
+    private java.lang.String[] diagnosticLines() {
+        java.lang.String verdict = this.lastVerdictText == null ? com.instinct.videorecorder.Lang.tr("No face in view.") : this.lastVerdictText;
+        boolean framesOk = this.lastFrameMs != 0 && android.os.SystemClock.uptimeMillis() - this.lastFrameMs <= 3000;
+        java.lang.String camera = framesOk
+                ? com.instinct.videorecorder.Lang.tr("The camera is running.")
+                : com.instinct.videorecorder.Lang.tr("The camera is not sending pictures.");
+        int faces = this.snap == null ? 0 : this.snap.boxes;
+        java.lang.String faceLine = com.instinct.videorecorder.Lang.tr("Faces in view: ") + faces + ".";
+        com.instinct.videorecorder.MpFaceMesh.Mesh meshNow = this.lastMesh;
+        if (meshNow != null && meshNow.found && meshNow.distanceCm > 0.0d) {
+            faceLine = faceLine + " " + com.instinct.videorecorder.Lang.tr("Face distance ") + java.lang.Math.round(meshNow.distanceCm) + com.instinct.videorecorder.Lang.tr(" centimetres.");
+        }
+        com.instinct.videorecorder.MpSeg.Reading segNow = this.lastSeg;
+        java.lang.String lightLine;
+        if (segNow == null || !segNow.ok) {
+            lightLine = com.instinct.videorecorder.Lang.tr("Brightness ") + this.lastLuma + ".";
+        } else {
+            lightLine = (segNow.backlit ? com.instinct.videorecorder.Lang.tr("The light is behind you.") : com.instinct.videorecorder.Lang.tr("The light on your face is good.")) + " " + com.instinct.videorecorder.Lang.tr("Brightness ") + this.lastLuma + ".";
+        }
+        return new java.lang.String[]{verdict, camera, faceLine, lightLine};
     }
 
     public void guide(java.lang.String str, java.lang.String str2) {
@@ -2104,7 +2773,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingSince = uptimeMillis;
             return;
         }
-        if (uptimeMillis - this.pendingSince < 150) {
+        // He asked for the guidance to arrive on the change, not after it: 60 ms is enough to
+        // reject a single bad frame and far short of the 150 ms that was here.
+        if (uptimeMillis - this.pendingSince < 60) {
             return;
         }
         this.lastGuideAt = uptimeMillis;
@@ -2128,8 +2799,34 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (centred) {
             this.lastCentredAt = uptimeMillis;
         }
+        // Words wait a quarter of a second; the tone does not. A line that is about to be killed by
+        // the next state change is better not started, and a line that only exists because his
+        // face is on the boundary is noise. Both are speech-only: the state itself is already
+        // updated above, and the tone has already acted on it.
+        if (!str.equals(this.heldSpeakKey)) {
+            this.heldSpeakKey = str;
+            this.heldSpeakAt = uptimeMillis;
+            return;
+        }
+        if (uptimeMillis - this.heldSpeakAt < 250L) {
+            return;
+        }
+        if (nearBoundary()) {
+            this.speakHeldAtBoundary++;
+            return;
+        }
         boolean quiet = com.instinct.videorecorder.QuietDrift.nearCentre(previousKey) && com.instinct.videorecorder.QuietDrift.nearCentre(str);
-        if (this.spotCoaching) {
+        if (uptimeMillis < this.diagnosticUntil) {
+            // The camera report is speaking. Guidance waits its turn instead of flushing it away.
+            quiet = true;
+        }
+        if (this.touchExploration && uptimeMillis < this.touchQuietUntil) {
+            // TalkBack is talking: he is touching or swiping the screen to explore it. The app
+            // yields to TalkBack rather than fighting it, and resumes when his fingers stop.
+            quiet = true;
+        }
+        if (this.photoQuiet) {
+            // Just after a photo. Silence until he is back in the centre.
             quiet = true;
         }
         if (quiet) {
@@ -2152,6 +2849,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * now.
      */
     private void cutSpeechForNewState() {
+        // A state change no longer stops the line being spoken, at any age. Losing a word
+        // mid-sentence is worse for someone listening only than hearing a sentence about the
+        // state he has just left, and he said so: no line may be cut. The next guidance line
+        // queues behind whatever is playing, and the centre word still flushes ahead of it.
+        this.speechCutsHeldOff++;
         try {
             android.speech.tts.TextToSpeech engine = this.tts;
             if (engine != null && this.ttsReady) {
@@ -2164,6 +2866,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void maybeSummarise() {
         long now = android.os.SystemClock.uptimeMillis();
+        if (now < this.diagnosticUntil || this.photoQuiet) {
+            return;
+        }
+        if (this.touchExploration && now < this.touchQuietUntil) {
+            return;
+        }
         if (!this.speechBusy(now)) {
             java.lang.String idle = this.takeQueued();
             if (idle != null) {
@@ -2174,28 +2882,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (now < this.quietUntil) {
             return;
         }
-        java.lang.String key = this.lastVerdictKey;
-        if (!com.instinct.videorecorder.Talk.summaryWanted(key)) {
-            return;
-        }
-        if (this.lastGuideAt == 0 || now - this.lastGuideAt < 2000L) {
-            return;
-        }
-        if (key.equals(this.summaryKey) && now - this.summaryAt < 10000L) {
-            return;
-        }
-        this.summaryKey = key;
+        // The automatic status is gone. He said it disturbed him for no reason while he was
+        // framing a shot, and he wants it only when he presses "What does the camera see?".
+        // This method now does one thing only: it lets a queued line out when the voice is free.
+        // The button speaks the status itself, through speakDiagnostics.
+        this.summaryKey = this.lastVerdictKey;
         this.summaryAt = now;
-        this.lastSummary = this.settleSummary();
-        // A summary is a position statement. Queued, it would be spoken seconds later about a
-        // state he has already left, which is exactly the contradiction he reported. So it is
-        // spoken only when the engine is free and skipped otherwise; it is rebuilt in ten
-        // seconds anyway.
-        if (this.speechBusy(now)) {
-            this.summarySkippedBusy++;
-        } else {
-            speak(this.lastSummary, false);
-        }
     }
 
     private void speak(java.lang.String str, boolean z) {
@@ -2236,6 +2928,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
 
     private void maybeRepeat() {
         long uptimeMillis = android.os.SystemClock.uptimeMillis();
+        if (uptimeMillis < this.diagnosticUntil || this.photoQuiet) {
+            return;
+        }
+        if (this.touchExploration && uptimeMillis < this.touchQuietUntil) {
+            return;
+        }
         boolean haveQueued;
         synchronized (this.sayQueue) {
             haveQueued = !this.sayQueue.isEmpty();
@@ -2345,7 +3043,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (hasPermissions()) {
                 openCamera();
             } else {
-                say(com.instinct.videorecorder.Lang.tr("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone."));
+                say(com.instinct.videorecorder.Lang.tr("Camera or microphone permission is blocked. Open Android settings, apps, Accessible Video Recorder, permissions, and allow camera and microphone."));
             }
         }
     }
@@ -2455,6 +3153,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.recording) {
             return;
         }
+        this.reconfigCount = this.reconfigCount + 1;
+        this.framesSinceReconfig = 0;
+        this.lastReconfigAt = android.os.SystemClock.uptimeMillis();
         releaseCamera();
         if (!hasPermissions() || !this.surfaceReady) {
             return;
@@ -2483,19 +3184,64 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.facing = i;
             java.lang.Integer num2 = (java.lang.Integer) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SENSOR_ORIENTATION);
             this.sensorOrientation = num2 == null ? 90 : num2.intValue();
-            android.util.Size chooseReaderSize = chooseReaderSize((android.hardware.camera2.params.StreamConfigurationMap) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP));
+            java.lang.Boolean hasFlash = (java.lang.Boolean) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE);
+            this.flashAvailable = hasFlash != null && hasFlash.booleanValue();
+            android.hardware.camera2.params.StreamConfigurationMap streamMap = (android.hardware.camera2.params.StreamConfigurationMap) cameraCharacteristics.get(android.hardware.camera2.CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            this.streamMap = streamMap;
+            android.util.Size chooseReaderSize = chooseReaderSize(streamMap);
             this.previewWidth = chooseReaderSize.getWidth();
             this.previewHeight = chooseReaderSize.getHeight();
+            // The still has to have the same shape as the frame the guidance judges, or the face
+            // box cannot be mapped onto it and the light check measures the wrong region.
+            this.photoSize = choosePhotoSize(streamMap, 0);
+            // Recomputed on every camera open, not just the first: the front and back cameras
+            // offer different lists, and a stale size from the other lens would be refused.
+            this.highResSize = chooseHighResSize(streamMap);
+            this.highResCandidates = highResCandidateList(streamMap);
+            this.highResCandidate = 0;
+            this.highResWithPreview = false;
+            if (this.jpegSizeList.length() == 0) {
+                try {
+                    android.util.Size[] all = streamMap.getOutputSizes(256);
+                    java.lang.StringBuilder list = new java.lang.StringBuilder();
+                    for (int si = 0; si < all.length; si++) {
+                        list.append(all[si].getWidth()).append("x").append(all[si].getHeight()).append(" ");
+                    }
+                    this.jpegSizeList = list.toString().trim();
+                    logEvent("JPEG sizes the camera offers: " + this.jpegSizeList);
+                    try {
+                        android.util.Size[] high = streamMap.getHighResolutionOutputSizes(256);
+                        if (high == null || high.length == 0) {
+                            this.highResList = "none offered";
+                        } else {
+                            java.lang.StringBuilder hl = new java.lang.StringBuilder();
+                            for (int hi = 0; hi < high.length; hi++) {
+                                hl.append(high[hi].getWidth()).append("x").append(high[hi].getHeight()).append(" ");
+                            }
+                            this.highResList = hl.toString().trim();
+                        }
+                    } catch (java.lang.Throwable thHigh) {
+                        this.highResList = "could not be read";
+                    }
+                    logEvent("high resolution JPEG sizes: " + this.highResList);
+                } catch (java.lang.Throwable th) {
+                    this.jpegSizeList = "could not be read";
+                }
+            }
             int i2 = this.prefs.getInt(this.facing == 1 ? "rot_front" : "rot_back", -1);
             this.previewRotation = (i2 < 0 || i2 % 90 != 0) ? frameRotation() : i2;
             if (i2 >= 0 && i2 % 90 == 0) {
                 z = true;
             }
             this.rotLocked = z;
+            this.centreLatch.reset();
             closeReader();
             android.media.ImageReader newInstance = android.media.ImageReader.newInstance(this.previewWidth, this.previewHeight, 35, 2);
             this.reader = newInstance;
             newInstance.setOnImageAvailableListener(this.imageListener, bgHandler());
+            if (this.photoMode) {
+                openPhotoReader();
+            }
             this.cameraManager.openCamera(this.cameraIdStr, this.deviceCallback, bgHandler());
         } catch (java.lang.SecurityException e) {
             say(com.instinct.videorecorder.Lang.tr("The camera needs permission. Allow camera and microphone, then try again."));
@@ -2547,6 +3293,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (z && (surface = this.recorderSurface) != null) {
                 arrayList.add(surface);
             }
+            android.media.ImageReader imageReader = this.photoReader;
+            if (imageReader != null) {
+                arrayList.add(imageReader.getSurface());
+            }
             if (arrayList.isEmpty()) {
                 return;
             }
@@ -2557,6 +3307,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.sessionReady = true;
                     com.instinct.videorecorder.MainActivity.this.logEvent("session ready, preview " + z2f + ", recorder " + z);
                     com.instinct.videorecorder.MainActivity.this.startRepeating(z, z2f);
+                    if (com.instinct.videorecorder.MainActivity.this.retryNormalShot) {
+                        com.instinct.videorecorder.MainActivity.this.retryNormalShot = false;
+                        com.instinct.videorecorder.MainActivity.this.ui.postDelayed(new java.lang.Runnable() {
+                            @Override // java.lang.Runnable
+                            public void run() {
+                                if (com.instinct.videorecorder.MainActivity.this.photoMode) {
+                                    com.instinct.videorecorder.MainActivity.this.lastPhotoAt = 0L;
+                                    com.instinct.videorecorder.MainActivity.this.takePhoto(false);
+                                }
+                            }
+                        }, 500L);
+                    }
                     if (z && com.instinct.videorecorder.MainActivity.this.pendingRecordStart) {
                         com.instinct.videorecorder.MainActivity.this.startRecorderNow();
                     }
@@ -2570,6 +3332,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     if (z && com.instinct.videorecorder.MainActivity.this.sessionAttempt < 2) {
                         com.instinct.videorecorder.MainActivity.access$4808(com.instinct.videorecorder.MainActivity.this);
                         com.instinct.videorecorder.MainActivity.this.attemptSession(true);
+                    } else if (!z && com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.sessionAttempt < 2) {
+                        // The still stream is the biggest target in the session, so it is the
+                        // first thing to give up when the phone refuses the combination. He gets
+                        // a smaller photo rather than no photo, and the report says so.
+                        com.instinct.videorecorder.MainActivity.access$4808(com.instinct.videorecorder.MainActivity.this);
+                        com.instinct.videorecorder.MainActivity.this.shrinkPhotoSize();
+                        com.instinct.videorecorder.MainActivity.this.attemptSession(false);
                     } else if (z && com.instinct.videorecorder.MainActivity.this.pendingRecordStart) {
                         com.instinct.videorecorder.MainActivity.this.pendingRecordStart = false;
                         com.instinct.videorecorder.MainActivity.this.runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.22.1
@@ -2633,6 +3402,1765 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
     }
 
+    /** Switches between video and photo. Video is the default every time the app opens. */
+    public void setPhotoMode(boolean on) {
+        if (this.recording) {
+            say(com.instinct.videorecorder.Lang.tr("Stop the recording first."));
+            return;
+        }
+        if (this.photoMode == on) {
+            return;
+        }
+        this.photoMode = on;
+        this.autoPhoto = on;
+        if (on) {
+            loadShutter();
+        }
+        if (on) {
+            openPhotoReader();
+        } else {
+            closePhotoReader();
+        }
+        updateUi();
+        say(com.instinct.videorecorder.Lang.tr(on ? "Photo mode on." : "Video mode on."));
+        if (on) {
+            say(com.instinct.videorecorder.Lang.tr("Auto photo on. A photo is taken each time your face comes to the centre."));
+        }
+        logEvent("photo mode " + on + ", still size " + (this.photoSize == null ? "none" : this.photoSize.getWidth() + "x" + this.photoSize.getHeight()));
+        createSession(this.recording);
+        if (on && this.autoPhoto && this.centredNow) {
+            // He is already in the centre, so the arrival he wants a photo of has already
+            // happened. Take it now rather than waiting for him to move out and back.
+            this.ui.postDelayed(new java.lang.Runnable() {
+                @Override // java.lang.Runnable
+                public void run() {
+                    if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(false);
+                    }
+                }
+            }, 900L);
+        }
+    }
+
+    public void setAutoPhoto(boolean on) {
+        this.autoPhoto = on;
+        updateUi();
+        if (on) {
+            say(com.instinct.videorecorder.Lang.tr("Auto photo on. A photo is taken each time your face comes to the centre."));
+            if (this.centredNow) {
+                takePhoto();
+            }
+        } else {
+            say(com.instinct.videorecorder.Lang.tr("Auto photo off. Use the Take a photo button."));
+        }
+    }
+
+    private void updateModeLabels() {
+        if (this.btnMode != null) {
+            java.lang.String label = com.instinct.videorecorder.Lang.tr(this.photoMode ? "Video mode" : "Photo mode");
+            boolean changed = !label.equals(this.lastModeLabel);
+            this.lastModeLabel = label;
+            this.btnMode.setText(label);
+            this.btnMode.setContentDescription(label);
+            applyTextLocale(this.btnMode);
+            if (changed && this.btnMode.isShown()) {
+                try {
+                    this.btnMode.announceForAccessibility(label);
+                } catch (java.lang.Throwable th) {
+                }
+            }
+        }
+        if (this.btnAuto != null) {
+            java.lang.String label2 = com.instinct.videorecorder.Lang.tr(this.autoPhoto ? "Auto photo on" : "Auto photo off");
+            boolean changed2 = !label2.equals(this.lastAutoLabel);
+            this.lastAutoLabel = label2;
+            this.btnAuto.setText(label2);
+            this.btnAuto.setContentDescription(label2);
+            applyTextLocale(this.btnAuto);
+            if (changed2 && this.btnAuto.isShown()) {
+                try {
+                    this.btnAuto.announceForAccessibility(label2);
+                } catch (java.lang.Throwable th2) {
+                }
+            }
+        }
+    }
+
+    /** The largest still the camera offers, or the largest under maxLongEdge when falling back. */
+    /**
+     * The largest still that has the same shape as the frame the guidance judges.
+     *
+     * His 8.5 report showed a 2336x1080 still, which is 2.16 to 1 against the 4:3 analysis frame:
+     * the face box then maps onto the wrong pixels and the light check measures somewhere that is
+     * not his face, and he gets 2.5 megapixels when his camera offers far more. Shape first, then
+     * size; a differently shaped size is used only when the camera offers nothing else.
+     */
+    private android.util.Size choosePhotoSize(android.hardware.camera2.params.StreamConfigurationMap map, int maxLongEdge) {
+        if (map == null) {
+            return null;
+        }
+        android.util.Size[] sizes = null;
+        try {
+            sizes = map.getOutputSizes(256);
+        } catch (java.lang.Throwable th) {
+        }
+        if (sizes == null || sizes.length == 0) {
+            return null;
+        }
+        double target = (this.previewWidth > 0 && this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : 0.0d;
+        android.util.Size bestSame = null;
+        long bestSamePixels = 0L;
+        android.util.Size bestAny = null;
+        long bestAnyPixels = 0L;
+        for (int i = 0; i < sizes.length; i++) {
+            android.util.Size size = sizes[i];
+            if (maxLongEdge > 0 && java.lang.Math.max(size.getWidth(), size.getHeight()) > maxLongEdge) {
+                continue;
+            }
+            long pixels = ((long) size.getWidth()) * ((long) size.getHeight());
+            if (pixels > bestAnyPixels) {
+                bestAnyPixels = pixels;
+                bestAny = size;
+            }
+            if (target > 0.0d) {
+                double aspect = ((double) size.getWidth()) / ((double) size.getHeight());
+                if (java.lang.Math.abs(aspect - target) <= 0.01d * target && pixels > bestSamePixels) {
+                    bestSamePixels = pixels;
+                    bestSame = size;
+                }
+            }
+        }
+        // He asked for the biggest photo his camera can take. Shape matters because the face box
+        // has to land on his face, but not at the price of most of the pixels: a 4:3 size is used
+        // only when it is at least six tenths of the biggest one, otherwise the biggest of any
+        // shape wins and the box is mapped by aspect instead.
+        long samePixels = bestSame == null ? 0L : ((long) bestSame.getWidth()) * ((long) bestSame.getHeight());
+        if (bestSame != null && samePixels * 10L >= bestAnyPixels * 6L) {
+            this.sizeChoiceWhy = "largest 4:3 " + bestSame.getWidth() + "x" + bestSame.getHeight() + " kept, it is at least six tenths of the biggest of any shape " + (bestAny == null ? "none" : bestAny.getWidth() + "x" + bestAny.getHeight());
+            return bestSame;
+        }
+        if (bestAny != null) {
+            this.sizeChoiceWhy = "biggest of any shape " + bestAny.getWidth() + "x" + bestAny.getHeight() + " chosen over the largest 4:3 " + (bestSame == null ? "none offered" : bestSame.getWidth() + "x" + bestSame.getHeight()) + ", the face box is mapped by aspect instead";
+            return bestAny;
+        }
+        return sizes[0];
+    }
+
+    /**
+     * The large still sizes to try, best first: the 4:3 ones biggest first, then the rest.
+     *
+     * A camera can advertise a size and still refuse a session for it. His front camera did
+     * exactly that with 4128x3096, and the first refusal used to end the large still for the
+     * whole session. Now one refusal costs one attempt and the next size is tried.
+     */
+    private android.util.Size[] highResCandidateList(android.hardware.camera2.params.StreamConfigurationMap map) {
+        if (map == null) {
+            return new android.util.Size[0];
+        }
+        android.util.Size[] all = null;
+        try {
+            all = map.getHighResolutionOutputSizes(256);
+        } catch (java.lang.Throwable th) {
+        }
+        if (all == null || all.length == 0) {
+            return new android.util.Size[0];
+        }
+        android.util.Size[] order = new android.util.Size[all.length];
+        int n = 0;
+        for (int pass = 0; pass < 2; pass++) {
+            for (int i = 0; i < all.length; i++) {
+                double aspect = ((double) all[i].getWidth()) / ((double) all[i].getHeight());
+                boolean isFourThree = java.lang.Math.abs(aspect - 1.3333d) <= 0.03d;
+                if ((pass == 0) == isFourThree) {
+                    order[n] = all[i];
+                    n++;
+                }
+            }
+        }
+        // Biggest first inside each group.
+        for (int i = 0; i < n; i++) {
+            for (int j = i + 1; j < n; j++) {
+                double ai = ((double) order[i].getWidth()) / ((double) order[i].getHeight());
+                double aj = ((double) order[j].getWidth()) / ((double) order[j].getHeight());
+                boolean si = java.lang.Math.abs(ai - 1.3333d) <= 0.03d;
+                boolean sj = java.lang.Math.abs(aj - 1.3333d) <= 0.03d;
+                long pi = ((long) order[i].getWidth()) * order[i].getHeight();
+                long pj = ((long) order[j].getWidth()) * order[j].getHeight();
+                if (si == sj && pj > pi) {
+                    android.util.Size tmp = order[i];
+                    order[i] = order[j];
+                    order[j] = tmp;
+                }
+            }
+        }
+        int keep = java.lang.Math.min(3, n);
+        android.util.Size[] out = new android.util.Size[keep];
+        for (int i = 0; i < keep; i++) {
+            out[i] = order[i];
+        }
+        return out;
+    }
+
+    /**
+     * The large still the camera only offers through the high-resolution list.
+     *
+     * These sizes cannot live in a session that also carries the preview and the analysis stream,
+     * so a photo taken this way costs a session rebuild: the preview freezes and the tone stops for
+     * the length of one reconfiguration. That is why it is opt-in per shot, guarded by a timeout,
+     * and falls straight back to the ordinary capture if anything at all goes wrong.
+     */
+    private android.util.Size chooseHighResSize(android.hardware.camera2.params.StreamConfigurationMap map) {
+        if (map == null) {
+            return null;
+        }
+        android.util.Size[] sizes = null;
+        try {
+            sizes = map.getHighResolutionOutputSizes(256);
+        } catch (java.lang.Throwable th) {
+        }
+        if (sizes == null || sizes.length == 0) {
+            return null;
+        }
+        double target = (this.previewWidth > 0 && this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : 1.3333d;
+        android.util.Size bestSame = null;
+        long bestSamePixels = 0L;
+        android.util.Size bestAny = null;
+        long bestAnyPixels = 0L;
+        for (int i = 0; i < sizes.length; i++) {
+            android.util.Size size = sizes[i];
+            long pixels = ((long) size.getWidth()) * ((long) size.getHeight());
+            if (pixels > bestAnyPixels) {
+                bestAnyPixels = pixels;
+                bestAny = size;
+            }
+            double aspect = ((double) size.getWidth()) / ((double) size.getHeight());
+            if (java.lang.Math.abs(aspect - target) <= 0.02d * target && pixels > bestSamePixels) {
+                bestSamePixels = pixels;
+                bestSame = size;
+            }
+        }
+        return bestSame != null ? bestSame : bestAny;
+    }
+
+    private void shrinkPhotoSize() {
+        android.util.Size smaller = choosePhotoSize(this.streamMap, 1920);
+        if (smaller == null) {
+            return;
+        }
+        this.photoSize = smaller;
+        if (this.photoMode) {
+            openPhotoReader();
+        }
+        logEvent("still size reduced to " + smaller.getWidth() + "x" + smaller.getHeight());
+    }
+
+    private void openPhotoReader() {
+        if (this.photoSize == null) {
+            this.photoSize = choosePhotoSize(this.streamMap, 0);
+        }
+        if (this.photoSize == null) {
+            return;
+        }
+        closePhotoReader();
+        try {
+            this.photoReader = android.media.ImageReader.newInstance(this.photoSize.getWidth(), this.photoSize.getHeight(), 256, 2);
+            this.photoReader.setOnImageAvailableListener(this.photoListener, bgHandler());
+        } catch (java.lang.Throwable th) {
+            this.photoReader = null;
+            android.util.Log.w(TAG, "photo reader failed", th);
+        }
+    }
+
+    private void closePhotoReader() {
+        android.media.ImageReader imageReader = this.photoReader;
+        if (imageReader != null) {
+            try {
+                imageReader.close();
+            } catch (java.lang.RuntimeException e) {
+            }
+            this.photoReader = null;
+        }
+    }
+
+    private int jpegOrientation() {
+        int rotation = this.previewRotation % 360;
+        if (rotation < 0) {
+            rotation += 360;
+        }
+        return rotation;
+    }
+
+    /**
+     * One still, straight from the still stream at the camera's own largest size. The preview and
+     * the detector keep running on the small stream, so the guidance and the tones do not stop.
+     */
+    public void takePhoto() {
+        takePhoto(false);
+    }
+
+    /** Turns the torch on or off through the running session's repeating request. */
+    private void setTorchOn(boolean want) {
+        if (this.session == null || this.cameraDevice == null) {
+            return;
+        }
+        try {
+            android.hardware.camera2.CaptureRequest.Builder b = this.cameraDevice.createCaptureRequest(3);
+            if (this.holder != null) {
+                b.addTarget(this.holder.getSurface());
+            }
+            if (this.reader != null) {
+                b.addTarget(this.reader.getSurface());
+            }
+            if (this.recorderSurface != null) {
+                b.addTarget(this.recorderSurface);
+            }
+            b.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, java.lang.Integer.valueOf(3));
+            b.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, java.lang.Integer.valueOf(1));
+            b.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(want
+                    ? android.hardware.camera2.CaptureRequest.FLASH_MODE_TORCH
+                    : android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+            this.session.setRepeatingRequest(b.build(), null, bgHandler());
+            this.torchHeld = want;
+            logEvent(want ? "torch held on for the recording" : "torch released");
+        } catch (java.lang.Throwable th) {
+            this.torchHeld = false;
+            if (want) {
+                this.torchRefusals++;
+                logEvent("the camera refused the torch while recording: " + th);
+                say(com.instinct.videorecorder.Lang.tr("The camera would not keep the light on while recording."));
+            }
+        }
+    }
+
+    /** The front camera has no LED, so the screen itself is the light. */
+    private void setScreenLight(boolean on) {
+        try {
+            if (on) {
+                android.view.WindowManager.LayoutParams lp = getWindow().getAttributes();
+                this.savedBrightness = lp.screenBrightness;
+                lp.screenBrightness = 1.0f;
+                getWindow().setAttributes(lp);
+                if (this.screenLight != null) {
+                    this.screenLight.setVisibility(android.view.View.VISIBLE);
+                }
+                this.screenLightUses++;
+                logEvent("screen light on");
+            } else {
+                if (this.screenLight != null) {
+                    this.screenLight.setVisibility(android.view.View.GONE);
+                }
+                android.view.WindowManager.LayoutParams lp2 = getWindow().getAttributes();
+                lp2.screenBrightness = this.savedBrightness;
+                getWindow().setAttributes(lp2);
+                logEvent("screen light off");
+            }
+        } catch (java.lang.Throwable th) {
+            logEvent("screen light failed: " + th);
+        }
+    }
+
+    /** Called on every change of the light switch and on start and stop of a recording. */
+    private void applyVideoLight() {
+        if (!this.recording) {
+            if (this.torchHeld) {
+                setTorchOn(false);
+            }
+            setScreenLight(false);
+            return;
+        }
+        if (this.videoLight && this.facing == 0 && this.flashAvailable) {
+            setTorchOn(true);
+        } else {
+            setTorchOn(false);
+        }
+        if (this.videoLight && this.facing == 1) {
+            setScreenLight(true);
+        } else {
+            setScreenLight(false);
+        }
+    }
+
+    /** The recording light switch reads its own state out on focus. */
+    private void updateVideoLightLabel() {
+        if (this.videoLightBox == null) {
+            return;
+        }
+        java.lang.String state = this.videoLight
+                ? (this.facing == 1 ? "Keep a light on while recording: on. On the front camera the screen turns white."
+                                    : "Keep a light on while recording: on. The back camera light stays lit.")
+                : "Keep a light on while recording: off.";
+        this.videoLightBox.setContentDescription(com.instinct.videorecorder.Lang.tr(state));
+    }
+
+    /**
+     * Whether this still should fire the flash.
+     *
+     * Auto only, and only when the light the guidance already measures is low, so the flash is
+     * never a surprise in a lit room. It never fires while recording, because the recording is
+     * the thing he cannot redo.
+     */
+    private boolean shouldFlash() {
+        if (!this.flashAuto || !this.flashAvailable || this.recording) {
+            return false;
+        }
+        int light = this.curBoxLuma >= 0 ? this.curBoxLuma : this.lastLuma;
+        return light >= 0 && light < 80;
+    }
+
+    /** The switch reads its own state out, so focus tells him off or auto without a press. */
+    private void updateFlashLabel() {
+        if (this.flashBox == null) {
+            return;
+        }
+        java.lang.String state = !this.flashAvailable
+                ? "Flashlight for photos. This camera has no flash."
+                : (this.flashAuto ? "Flashlight for photos: auto. It fires only when the light is low."
+                                   : "Flashlight for photos: off.");
+        this.flashBox.setContentDescription(com.instinct.videorecorder.Lang.tr(state));
+    }
+
+    /** One place that counts a lost shot and names the stage it was lost at. */
+    private void photoLost(java.lang.String stage, java.lang.String sayLine) {
+        this.lastFailStage = stage;
+        this.photosFailed++;
+        this.photoBusy = false;
+        this.captureRetryArmed = false;
+        if (stage.startsWith("capture request")) {
+            this.failCapture++;
+        } else if (stage.startsWith("large still save")) {
+            this.failLargeSave++;
+        } else if (stage.startsWith("ordinary save")) {
+            this.failOrdSave++;
+        } else if (stage.startsWith("file write")) {
+            this.failWrite++;
+        }
+        logEvent("photo lost at " + stage);
+        say(com.instinct.videorecorder.Lang.tr(sayLine));
+    }
+
+    /**
+     * @param mustBeTight true for every automatic shot: it is refused outside the tight band, so
+     *                    no future change can quietly let a photo out of the margin the tone is
+     *                    allowed to keep sounding in. The button he presses is not refused.
+     */
+    private volatile boolean mustBeTightRetry;
+
+    public boolean takePhoto(boolean mustBeTight) {
+        this.mustBeTightRetry = mustBeTight;
+        if (!this.photoMode) {
+            return false;
+        }
+        if (mustBeTight && !this.centreLatch.tight()) {
+            return false;
+        }
+        if (this.photoBusy) {
+            // The camera is still writing or rebuilding. Nothing was taken.
+            return false;
+        }
+        if (this.photoReader == null || this.session == null || !this.sessionReady || this.cameraDevice == null) {
+            // The session is being rebuilt, which is normal for a moment after a large still or a
+            // camera switch. A 12 megapixel write plus a session rebuild can take seconds on this
+            // phone, so wait up to three and a half seconds rather than count a failure he would
+            // hear as an error.
+            this.photoBusy = false;
+            if (this.shotTries < 10) {
+                this.shotTries++;
+                this.ui.postDelayed(new java.lang.Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        com.instinct.videorecorder.MainActivity.this.takePhoto(mustBeTightRetry);
+                    }
+                }, 350L);
+            } else {
+                this.shotTries = 0;
+                this.failNotReady++;
+                this.lastFailStage = "photo mode never came back";
+                say(com.instinct.videorecorder.Lang.tr("Photo mode is still starting. One moment."));
+            }
+            return false;
+        }
+        this.shotTries = 0;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - this.lastPhotoAt < 1200L) {
+            return false;
+        }
+        this.lastPhotoAt = now;
+        this.photoBusy = true;
+        this.lastShotHighRes = false;
+        boolean accepted = false;
+        // Silence after the shot, so he can act on what he was just told. The tones keep going;
+        // only speech waits, and it comes back on his next arrival in the centre.
+        this.photoQuiet = true;
+        this.lastShotDx = this.curDx;
+        this.lastShotDy = this.curDy;
+        this.shotFrameNo = this.frameNo;
+        this.shotCxPct = (int) java.lang.Math.round((this.curBoxX + (this.curBoxW / 2.0d)) * 100.0d);
+        this.shotCyPct = (int) java.lang.Math.round((this.curBoxY + (this.curBoxH / 2.0d)) * 100.0d);
+        this.shotRot = this.rotLocked ? 1 : 0;
+        if (this.highResSize != null && !this.highResBroken && !this.recording) {
+            // The camera has to be reconfigured for the large still, and that is a moment of
+            // silence. Silence makes him think the work stopped, so he hears why it is quiet.
+            say(com.instinct.videorecorder.Lang.tr("Taking the big photo. One moment."));
+            captureHighRes();
+            return true;
+        }
+        this.shotLiveLuma = this.curBoxLuma;
+        this.shotBoxX = this.curBoxX;
+        this.shotBoxY = this.curBoxY;
+        this.shotBoxW = this.curBoxW;
+        this.shotBoxH = this.curBoxH;
+        this.shotFaces = this.snap == null ? 0 : this.snap.boxes;
+        this.shotYaw = this.yawState;
+        this.shotPitch = this.pitchState;
+        this.shotRoll = this.rollState;
+        com.instinct.videorecorder.MpFaceMesh.Mesh shotMesh = this.lastMesh;
+        this.shotDistCm = (shotMesh != null && shotMesh.found) ? shotMesh.distanceCm : 0.0d;
+        com.instinct.videorecorder.MpSeg.Reading shotSeg = this.lastSeg;
+        this.shotBacklit = shotSeg != null && shotSeg.ok && shotSeg.backlit;
+        try {
+            android.hardware.camera2.CaptureRequest.Builder builder = this.cameraDevice.createCaptureRequest(2);
+            builder.addTarget(this.photoReader.getSurface());
+            if (this.holder != null) {
+                builder.addTarget(this.holder.getSurface());
+            }
+            if (this.reader != null) {
+                builder.addTarget(this.reader.getSurface());
+            }
+            try {
+                builder.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, 3);
+            } catch (java.lang.Throwable th) {
+            }
+            try {
+                builder.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, 1);
+            } catch (java.lang.Throwable th2) {
+            }
+            try {
+                builder.set(android.hardware.camera2.CaptureRequest.JPEG_ORIENTATION, java.lang.Integer.valueOf(jpegOrientation()));
+            } catch (java.lang.Throwable th3) {
+            }
+            try {
+                if (shouldFlash()) {
+                    builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_SINGLE));
+                    this.flashFires++;
+                    logEvent("flash fired for the still, light was low");
+                } else {
+                    builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+                }
+            } catch (java.lang.Throwable thFlash) {
+            }
+            final boolean screenShot = this.facing == 1 && shouldFlash();
+            if (screenShot) {
+                setScreenLight(true);
+            }
+            this.session.capture(builder.build(), null, bgHandler());
+            // The click goes at the instant the capture is handed to the camera, not when the
+            // file lands, so what he hears is the shot itself.
+            playShutter();
+            accepted = true;
+            if (screenShot) {
+                this.ui.postDelayed(new java.lang.Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        if (!com.instinct.videorecorder.MainActivity.this.recording) {
+                            com.instinct.videorecorder.MainActivity.this.setScreenLight(false);
+                        }
+                    }
+                }, 1200L);
+            }
+        } catch (java.lang.Throwable th4) {
+            android.util.Log.w(TAG, "still capture failed", th4);
+            this.photoBusy = false;
+            if (!this.captureRetryArmed) {
+                // One silent second attempt before he is told anything. The usual cause is the
+                // session being rebuilt at the instant the press landed, and that rebuild is the
+                // app's own doing, so he should not hear it as his mistake.
+                this.captureRetryArmed = true;
+                this.retriesAfterFailure++;
+                this.lastFailStage = "capture request, retried silently";
+                logEvent("still capture failed, retrying once: " + th4);
+                this.retryNormalShot = true;
+                try {
+                    createSession(false);
+                } catch (java.lang.Throwable thRetrySession) {
+                    this.retryNormalShot = false;
+                    photoLost("capture request, the retry could not start", "The photo could not be taken.");
+                }
+            } else {
+                photoLost("capture request, twice", "The photo could not be taken.");
+            }
+        }
+        return accepted;
+    }
+
+    /**
+     * One still at the camera's own large size, in a session of its own.
+     *
+     * The large sizes cannot share a session with the preview and the analysis stream, so the
+     * guidance session is closed, the still-only session takes the shot, and the guidance session
+     * is rebuilt the moment the file is written. Every failure path ends in the same place: rebuild
+     * the guidance session and let him take an ordinary photo. Nothing here can leave him without
+     * guidance.
+     */
+    private void captureHighRes() {
+        this.reconfigCount = this.reconfigCount + 1;
+        this.framesSinceReconfig = 0;
+        this.lastReconfigAt = android.os.SystemClock.uptimeMillis();
+        this.highResPending = true;
+        this.highResStartedAt = android.os.SystemClock.uptimeMillis();
+        try {
+            android.hardware.camera2.CameraCaptureSession old = this.session;
+            if (old != null) {
+                try {
+                    old.close();
+                } catch (java.lang.Throwable th) {
+                }
+                this.session = null;
+            }
+            this.sessionReady = false;
+            closeHighResReader();
+            if (this.highResCandidates == null || this.highResCandidates.length == 0) {
+                highResFailed("the camera offers no large still size");
+                return;
+            }
+            if (this.highResCandidate >= this.highResCandidates.length) {
+                highResFailed("every large size was refused");
+                return;
+            }
+            android.util.Size target = this.highResCandidates[this.highResCandidate];
+            this.highResSize = target;
+            this.highResTried = this.highResTried.length() == 0 ? (target + (this.highResWithPreview ? " with preview" : " alone"))
+                    : (this.highResTried + ", " + target + (this.highResWithPreview ? " with preview" : " alone"));
+            this.highResReader = android.media.ImageReader.newInstance(target.getWidth(), target.getHeight(), 256, 2);
+            this.highResReader.setOnImageAvailableListener(this.highResListener, bgHandler());
+            java.util.ArrayList arrayList = new java.util.ArrayList();
+            arrayList.add(this.highResReader.getSurface());
+            if (this.highResWithPreview && this.holder != null) {
+                arrayList.add(this.holder.getSurface());
+            }
+            this.cameraDevice.createCaptureSession(arrayList, new android.hardware.camera2.CameraCaptureSession.StateCallback() {
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigured(android.hardware.camera2.CameraCaptureSession session) {
+                    if (com.instinct.videorecorder.MainActivity.this.highResReader == null) {
+                        // The attempt was already given up (the six second watchdog, or a newer
+                        // press). Close this session rather than capture into nothing.
+                        try {
+                            session.close();
+                        } catch (java.lang.Throwable thStale) {
+                        }
+                        return;
+                    }
+                    try {
+                        com.instinct.videorecorder.MainActivity.this.session = session;
+                        com.instinct.videorecorder.MainActivity.this.sessionReady = true;
+                        android.hardware.camera2.CaptureRequest.Builder builder = com.instinct.videorecorder.MainActivity.this.cameraDevice.createCaptureRequest(2);
+                        builder.addTarget(com.instinct.videorecorder.MainActivity.this.highResReader.getSurface());
+                        try {
+                            builder.set(android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE, 3);
+                        } catch (java.lang.Throwable th) {
+                        }
+                        try {
+                            builder.set(android.hardware.camera2.CaptureRequest.CONTROL_AE_MODE, 1);
+                        } catch (java.lang.Throwable th2) {
+                        }
+                        try {
+                            builder.set(android.hardware.camera2.CaptureRequest.JPEG_ORIENTATION, java.lang.Integer.valueOf(com.instinct.videorecorder.MainActivity.this.jpegOrientation()));
+                        } catch (java.lang.Throwable th3) {
+                        }
+                        try {
+                            if (com.instinct.videorecorder.MainActivity.this.shouldFlash()) {
+                                builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_SINGLE));
+                                com.instinct.videorecorder.MainActivity.this.flashFires++;
+                                com.instinct.videorecorder.MainActivity.this.logEvent("flash fired for the large still, light was low");
+                            } else {
+                                builder.set(android.hardware.camera2.CaptureRequest.FLASH_MODE, java.lang.Integer.valueOf(android.hardware.camera2.CaptureRequest.FLASH_MODE_OFF));
+                            }
+                        } catch (java.lang.Throwable thFlash) {
+                        }
+                        com.instinct.videorecorder.MainActivity.this.lastShotHighRes = true;
+                        session.capture(builder.build(), null, com.instinct.videorecorder.MainActivity.this.bgHandler());
+                        com.instinct.videorecorder.MainActivity.this.playShutter();
+                        com.instinct.videorecorder.MainActivity.this.logEvent("high resolution capture at " + com.instinct.videorecorder.MainActivity.this.highResSize);
+                    } catch (java.lang.Throwable th4) {
+                        com.instinct.videorecorder.MainActivity.this.highResAdvance("capture request failed: " + th4);
+                    }
+                }
+
+                @Override // android.hardware.camera2.CameraCaptureSession.StateCallback
+                public void onConfigureFailed(android.hardware.camera2.CameraCaptureSession session) {
+                    com.instinct.videorecorder.MainActivity.this.highResAdvance("session refused the large still");
+                }
+            }, bgHandler());
+        } catch (java.lang.Throwable th) {
+            highResAdvance("could not start: " + th);
+        }
+    }
+
+    /**
+     * One attempt at the large still failed. Try the same sizes again with the preview in the
+     * session, then the next size down, and only give the large still up when nothing is left.
+     */
+    private void highResAdvance(java.lang.String why) {
+        logEvent("large still attempt failed: " + why);
+        this.highResPending = false;
+        this.photoBusy = true;
+        closeHighResReader();
+        if (!this.highResWithPreview) {
+            // Some cameras will not configure a session carrying only the huge JPEG surface.
+            this.highResWithPreview = true;
+            this.highResCandidate = 0;
+            captureHighRes();
+            return;
+        }
+        this.highResCandidate++;
+        if (this.highResCandidates != null && this.highResCandidate < this.highResCandidates.length) {
+            captureHighRes();
+            return;
+        }
+        highResFailed("every large size was refused: " + why);
+    }
+
+    /** Anything wrong with the large still ends here: rebuild guidance, offer an ordinary photo. */
+    private void highResFailed(java.lang.String why) {
+        if (why.startsWith("no picture")) {
+            this.failLargeTimeout++;
+            this.lastFailStage = "large still, no picture in six seconds";
+        } else {
+            this.failLargeSession++;
+            this.lastFailStage = "large still, session or request refused";
+        }
+        this.highResBroken = true;
+        this.highResPending = false;
+        this.photoBusy = false;
+        this.lastShotHighRes = false;
+        logEvent("large still given up: " + why);
+        closeHighResReader();
+        this.retryNormalShot = true;
+        try {
+            createSession(false);
+        } catch (java.lang.Throwable th) {
+            this.retryNormalShot = false;
+        }
+        say(com.instinct.videorecorder.Lang.tr("The big photo did not work on this phone, so this one is at the normal size."));
+    }
+
+    private final android.media.ImageReader.OnImageAvailableListener highResListener = new android.media.ImageReader.OnImageAvailableListener() {
+        @Override // android.media.ImageReader.OnImageAvailableListener
+        public void onImageAvailable(android.media.ImageReader reader) {
+            android.media.Image image = null;
+            try {
+                image = reader.acquireNextImage();
+                java.nio.ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+                byte[] data = new byte[buffer.remaining()];
+                buffer.get(data);
+                com.instinct.videorecorder.MainActivity.this.savePhoto(data, image.getWidth(), image.getHeight());
+            } catch (java.lang.Throwable th) {
+                android.util.Log.w(TAG, "large photo save failed", th);
+                // Not counted as a lost photo: the same press still gets an ordinary one, and the
+                // stage is counted so his report can name it.
+                com.instinct.videorecorder.MainActivity.this.failLargeSave++;
+                com.instinct.videorecorder.MainActivity.this.lastFailStage = "large still save";
+                com.instinct.videorecorder.MainActivity.this.highResAdvance("the large photo could not be saved: " + th);
+            } finally {
+                if (image != null) {
+                    try {
+                        image.close();
+                    } catch (java.lang.RuntimeException e) {
+                    }
+                }
+                com.instinct.videorecorder.MainActivity.this.highResPending = false;
+                com.instinct.videorecorder.MainActivity.this.closeHighResReader();
+                com.instinct.videorecorder.MainActivity.this.ui.post(new java.lang.Runnable() {
+                    @Override // java.lang.Runnable
+                    public void run() {
+                        com.instinct.videorecorder.MainActivity.this.createSession(false);
+                    }
+                });
+            }
+        }
+    };
+
+    private void closeHighResReader() {
+        android.media.ImageReader reader = this.highResReader;
+        if (reader != null) {
+            try {
+                reader.close();
+            } catch (java.lang.RuntimeException e) {
+            }
+            this.highResReader = null;
+        }
+    }
+
+    private final android.media.ImageReader.OnImageAvailableListener photoListener = new android.media.ImageReader.OnImageAvailableListener() {
+        @Override // android.media.ImageReader.OnImageAvailableListener
+        public void onImageAvailable(android.media.ImageReader imageReader) {
+            android.media.Image image = null;
+            try {
+                image = imageReader.acquireNextImage();
+                java.nio.ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+                byte[] data = new byte[buffer.remaining()];
+                buffer.get(data);
+                com.instinct.videorecorder.MainActivity.this.savePhoto(data, image.getWidth(), image.getHeight());
+            } catch (java.lang.Throwable th) {
+                android.util.Log.w(TAG, "photo save failed", th);
+                com.instinct.videorecorder.MainActivity.this.photoLost("ordinary save", "The photo could not be saved.");
+            } finally {
+                if (image != null) {
+                    try {
+                        image.close();
+                    } catch (java.lang.RuntimeException e) {
+                    }
+                }
+            }
+        }
+    };
+
+    /** Writes the still with a name he can understand, and puts it in the phone's gallery. */
+    private void savePhoto(byte[] data, int width, int height) {
+        java.lang.String stamp = new java.text.SimpleDateFormat("d MMM yyyy h-mm-ss a", java.util.Locale.US).format(new java.util.Date());
+        java.lang.String name = "Photo " + stamp + ".jpg";
+        java.io.File dir = getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES);
+        if (dir == null) {
+            dir = new java.io.File(getFilesDir(), "Pictures");
+        }
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        java.io.File file = new java.io.File(dir, name);
+        int n = 2;
+        while (file.exists()) {
+            file = new java.io.File(dir, "Photo " + stamp + " (" + n + ").jpg");
+            n++;
+        }
+        java.io.FileOutputStream out = null;
+        try {
+            out = new java.io.FileOutputStream(file);
+            out.write(data);
+            out.flush();
+        } catch (java.lang.Throwable th) {
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (java.io.IOException e) {
+                }
+            }
+            photoLost("file write", "The photo could not be saved.");
+            return;
+        }
+        try {
+            out.close();
+        } catch (java.io.IOException e2) {
+        }
+        this.lastPhotoName = name;
+        this.lastPhotoFile = file;
+        this.lastPhotoDims = width + "x" + height + ", " + data.length + " bytes";
+        // The photo is on disk now, so the result line is set here and not at the end of the
+        // method: the analysis below reads a twelve megapixel still and anything that throws in
+        // it used to leave the panel saying "No photo yet" while the file sat in the gallery.
+        this.lastShotText = com.instinct.videorecorder.Lang.tr("Photo result. Photo taken.");
+        this.photoResultWrites++;
+        final java.lang.String quickText = this.lastShotText;
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MainActivity.this.showShotResult(quickText);
+            }
+        });
+        java.lang.String problems = "";
+        try {
+            problems = checkPhoto(file);
+        } catch (java.lang.Throwable thCheck) {
+            this.photoResultFaults++;
+            logEvent("the photo check threw, the result line is still set: " + thCheck);
+            problems = "";
+        }
+        try {
+            java.lang.String fact = name + ": at the shot the box was centred " + this.shotCxPct + "% across and " + this.shotCyPct + "% down on frame #" + this.shotFrameNo + ", so across " + pct(this.lastShotDx) + " of width, down " + pct(this.lastShotDy) + " of height, " + this.photoNumbers;
+            if (problems.length() > 0) {
+                fact = fact + ", said: " + problems;
+            }
+            this.photoFacts.add(fact);
+            while (this.photoFacts.size() > 10) {
+                this.photoFacts.remove(0);
+            }
+        } catch (java.lang.Throwable thFact) {
+            this.photoResultFaults++;
+            logEvent("the photo fact line failed: " + thFact);
+        }
+        this.photosTaken++;
+        this.photoBusy = false;
+        this.captureRetryArmed = false;
+        // The click has already said it happened. The voice only ever speaks a problem.
+        // This runs on the camera's own thread, and say() touches the on-screen status line, which
+        // throws off the UI thread. That throw was swallowing the rest of this method, which is why
+        // the result line kept the short text he saw. It is posted to the UI thread now.
+        final java.lang.String spoken = com.instinct.videorecorder.Lang.tr("Photo taken.") + (problems.length() > 0 ? " " + problems : "");
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    com.instinct.videorecorder.MainActivity.this.say(spoken);
+                } catch (java.lang.Throwable thSay) {
+                    com.instinct.videorecorder.MainActivity.this.photoResultFaults++;
+                    com.instinct.videorecorder.MainActivity.this.logEvent("the spoken photo line failed: " + thSay);
+                }
+            }
+        });
+        java.lang.String onScreen = this.lastShotText;
+        try {
+            onScreen = shotResultText(problems);
+        } catch (java.lang.Throwable thText) {
+            this.photoResultFaults++;
+            logEvent("the result text threw, keeping the short one: " + thText);
+            onScreen = this.lastShotText;
+        }
+        this.lastShotText = onScreen;
+        final java.lang.String finalScreen = onScreen;
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                showShotResult(finalScreen);
+            }
+        });
+        logEvent("photo kept in the app " + file.getAbsolutePath() + " " + width + "x" + height + " " + data.length + " bytes");
+    }
+
+    /**
+     * What the still itself says about whether it is worth keeping.
+     *
+     * He cannot look at the photo afterwards, so the app looks: is the frame empty (black, a
+     * covered lens, or too dark), is it washed out, where is the light coming from, was his head
+     * turned or tilted, was anyone else in it, was he too close or too far. Sharpness is measured
+     * and put in the report only: no spoken verdict until his own photos set the threshold.
+     *
+     * @return the spoken problem line, empty when nothing failed.
+     */
+    /**
+     * Decodes the saved still the right way up.
+     *
+     * decodeFile ignores the EXIF orientation tag, so a still from this camera comes back lying
+     * on its side while the guidance frame is upright. That is why the face was never found in
+     * the photo: the detector was being shown a sideways image. The EXIF turn is applied here,
+     * and if the still is still the wrong way round for the frame the guidance judges, the
+     * quarter turn the frame implies is applied too.
+     */
+    private android.graphics.Bitmap decodeStillUpright(java.io.File file, int sample) {
+        android.graphics.Bitmap bmp = null;
+        try {
+            android.graphics.BitmapFactory.Options opts = new android.graphics.BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888;
+            bmp = android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), opts);
+        } catch (java.lang.Throwable th) {
+            return null;
+        }
+        if (bmp == null) {
+            return null;
+        }
+        int deg = 0;
+        try {
+            android.media.ExifInterface exif = new android.media.ExifInterface(file.getAbsolutePath());
+            int o = exif.getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1);
+            if (o == 6) {
+                deg = 90;
+            } else if (o == 3) {
+                deg = 180;
+            } else if (o == 8) {
+                deg = 270;
+            }
+        } catch (java.lang.Throwable thExif) {
+        }
+        android.graphics.Bitmap turned = deg == 0 ? bmp : rotateBitmap(bmp, deg);
+        this.stillTurnUsed = deg;
+        // The frame the guidance judges is portrait on this phone. A still that comes back
+        // landscape cannot match it, so it is quarter turned the way the sensor says.
+        if (turned.getWidth() > turned.getHeight() && this.previewHeight > this.previewWidth) {
+            int extra = this.sensorOrientation == 270 ? 90 : 270;
+            android.graphics.Bitmap again = rotateBitmap(turned, extra);
+            if (again != null) {
+                turned = again;
+                this.stillTurnUsed = (this.stillTurnUsed + extra) % 360;
+            }
+        }
+        return turned;
+    }
+
+    private static android.graphics.Bitmap rotateBitmap(android.graphics.Bitmap src, int deg) {
+        try {
+            android.graphics.Matrix m = new android.graphics.Matrix();
+            m.postRotate(deg);
+            android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(src, 0, 0, src.getWidth(), src.getHeight(), m, true);
+            if (out != src) {
+                src.recycle();
+            }
+            return out;
+        } catch (java.lang.Throwable th) {
+            return src;
+        }
+    }
+
+    private java.lang.String checkPhoto(java.io.File file) {
+        this.photoNumbers = "unreadable";
+        this.shotFaceInStill = false;
+        try {
+            android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(file.getAbsolutePath(), bounds);
+            int fullW = bounds.outWidth;
+            int sample = 1;
+            while (fullW / sample > 640) {
+                sample *= 2;
+            }
+            android.graphics.Bitmap bmp = decodeStillUpright(file, sample);
+            if (bmp == null) {
+                return "";
+            }
+            this.stillTurnUsed = 0;
+            int bw = bmp.getWidth();
+            int bh = bmp.getHeight();
+            int[] px = new int[bw * bh];
+            bmp.getPixels(px, 0, bw, 0, 0, bw, bh);
+            android.graphics.Bitmap bmpForDetect = bmp;
+            if (bw > 1024) {
+                try {
+                    bmpForDetect = android.graphics.Bitmap.createScaledBitmap(bmp, 1024, (int) (((double) bh) * 1024.0d / ((double) bw)), true);
+                } catch (java.lang.Throwable thScale) {
+                    bmpForDetect = bmp;
+                }
+            }
+
+
+            long sum = 0L;
+            long dark = 0L;
+            long bright = 0L;
+            for (int i = 0; i < px.length; i++) {
+                int l = lumaOf(px[i]);
+                sum += l;
+                if (l < 10) {
+                    dark++;
+                }
+                if (l > 250) {
+                    bright++;
+                }
+            }
+            int mean = (int) (sum / px.length);
+            double darkFrac = ((double) dark) / px.length;
+            double brightFrac = ((double) bright) / px.length;
+
+            // Map his face from the frame the guidance judged onto the still. When the two have the
+            // same shape it is a plain fraction. When the still is wider, it covers the same width
+            // and only the middle band of the height, so the vertical mapping is scaled and
+            // centred; that is what makes the light numbers land on his face.
+            double boxX = this.shotBoxX;
+            double boxY = this.shotBoxY;
+            double boxW = this.shotBoxW;
+            double boxH = this.shotBoxH;
+            boolean stillPortrait = bh > bw;
+            boolean framePortrait = this.previewHeight > this.previewWidth;
+            if (stillPortrait != framePortrait) {
+                // The still was written the other way round from the frame the guidance judged, so
+                // the box has to be rotated onto it. 90 and 270 give the two possible ways.
+                if (this.previewRotation == 90) {
+                    double nx = 1.0d - (boxY + boxH);
+                    double ny = boxX;
+                    boxX = nx;
+                    boxY = ny;
+                } else {
+                    double nx2 = boxY;
+                    double ny2 = 1.0d - (boxX + boxW);
+                    boxX = nx2;
+                    boxY = ny2;
+                }
+                double nw = boxH;
+                boxH = boxW;
+                boxW = nw;
+                this.mapUsed = "rotated onto a portrait still";
+            } else {
+                this.mapUsed = "plain";
+            }
+            double stillAspect = ((double) bw) / ((double) bh);
+            double frameAspect = (this.previewHeight > 0) ? ((double) this.previewWidth) / ((double) this.previewHeight) : stillAspect;
+            if (frameAspect > 0.0d && java.lang.Math.abs(stillAspect - frameAspect) > 0.01d * frameAspect) {
+                double visibleHeight = frameAspect / stillAspect;
+                if (visibleHeight > 1.0d) {
+                    visibleHeight = 1.0d;
+                }
+                double top = (1.0d - visibleHeight) / 2.0d;
+                boxY = (boxY - top) / visibleHeight;
+                boxH = boxH / visibleHeight;
+            }
+            // If the live box was lost at the instant of the shot, the still is looked at by the
+            // detector itself, on the decoded bitmap. His face can be plainly in the frame while the
+            // live frame had dropped it, and the old code then told him no face was found and blamed
+            // his framing.
+            boolean stillFaceFound = false;
+            if ((boxW <= 0.03d || boxH <= 0.03d) && this.mlkit != null) {
+                try {
+                    android.graphics.Bitmap forDetect = bmpForDetect;
+                    if (forDetect != null) {
+                        java.util.List<com.instinct.videorecorder.Tracker.Det> found = this.mlkit.detectBitmap(forDetect);
+                        if (found != null && !found.isEmpty()) {
+                            com.instinct.videorecorder.Tracker.Det best = found.get(0);
+                            for (int fi = 1; fi < found.size(); fi++) {
+                                if (found.get(fi).w * found.get(fi).h > best.w * best.h) {
+                                    best = found.get(fi);
+                                }
+                            }
+                            boxX = best.x;
+                            boxY = best.y;
+                            boxW = best.w;
+                            boxH = best.h;
+                            stillFaceFound = true;
+                            this.mapUsed = "the detector found the face in the still itself, the live box was lost at the shot";
+                            logEvent("face found in the still at turn " + this.stillTurnUsed + ": " + java.lang.Math.round(boxX * 100.0d) + "," + java.lang.Math.round(boxY * 100.0d) + " " + java.lang.Math.round(boxW * 100.0d) + "x" + java.lang.Math.round(boxH * 100.0d));
+                        } else {
+                            logEvent("the detector found no face in the still, turn " + this.stillTurnUsed);
+                        }
+                    }
+                } catch (java.lang.Throwable thStillDet) {
+                    logEvent("still face detection failed: " + thStillDet);
+                }
+            }
+            boolean usableBox = boxW > 0.03d && boxH > 0.03d;
+            int x0 = (int) (boxX * bw);
+            int x1 = (int) ((boxX + boxW) * bw);
+            int y0 = (int) (boxY * bh);
+            int y1 = (int) ((boxY + boxH) * bh);
+            x0 = java.lang.Math.max(1, java.lang.Math.min(bw - 2, x0));
+            x1 = java.lang.Math.max(x0 + 1, java.lang.Math.min(bw - 1, x1));
+            y0 = java.lang.Math.max(1, java.lang.Math.min(bh - 2, y0));
+            y1 = java.lang.Math.max(y0 + 1, java.lang.Math.min(bh - 1, y1));
+
+            long topSum = 0L;
+            long topN = 0L;
+            long bottomSum = 0L;
+            long bottomN = 0L;
+            long leftSum = 0L;
+            long leftN = 0L;
+            long rightSum = 0L;
+            long rightN = 0L;
+            long gradSum = 0L;
+            long gradN = 0L;
+            long faceSum = 0L;
+            long faceN = 0L;
+            int midY = (y0 + y1) / 2;
+            int midX = (x0 + x1) / 2;
+            for (int y = y0; y < y1; y += 2) {
+                for (int x = x0; x < x1; x += 2) {
+                    int l = lumaOf(px[(y * bw) + x]);
+                    faceSum += l;
+                    faceN++;
+                    if (y < midY) {
+                        topSum += l;
+                        topN++;
+                    } else {
+                        bottomSum += l;
+                        bottomN++;
+                    }
+                    if (x < midX) {
+                        leftSum += l;
+                        leftN++;
+                    } else {
+                        rightSum += l;
+                        rightN++;
+                    }
+                    int lr = lumaOf(px[(y * bw) + x + 1]);
+                    int ld = lumaOf(px[((y + 1) * bw) + x]);
+                    gradSum += java.lang.Math.abs(lr - l) + java.lang.Math.abs(ld - l);
+                    gradN++;
+                }
+            }
+            int top = topN > 0 ? (int) (topSum / topN) : 0;
+            int bottom = bottomN > 0 ? (int) (bottomSum / bottomN) : 0;
+            int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
+            int right = rightN > 0 ? (int) (rightSum / rightN) : 0;
+            int sharp = gradN > 0 ? (int) (gradSum / gradN) : 0;
+            boolean faceInStill = usableBox && faceN > 0;
+            if (stillFaceFound) {
+                this.stillDetectorFaces++;
+            }
+            this.shotFaceInStill = faceInStill;
+            int faceMean = (usableBox && faceN > 0) ? (int) (faceSum / faceN) : -1;
+            boolean edgeFace = boxX < 0.06d || boxY < 0.06d || (boxX + boxW) > 0.94d || (boxY + boxH) > 0.94d;
+
+            this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
+                    + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right
+                    + ", sharpness " + sharp + " (numbers only, no verdict yet)"
+                    + ", faces " + this.shotFaces + (edgeFace ? " one at the edge" : "")
+                    + ", distance " + java.lang.Math.round(this.shotDistCm) + " cm"
+                    + ", head yaw " + this.shotYaw + " pitch " + this.shotPitch + " roll " + this.shotRoll;
+
+            java.lang.String problems = "";
+            if (mean < 25 || darkFrac > 0.85d) {
+                problems = com.instinct.videorecorder.Lang.tr("The photo is almost black. Something may be covering the camera, or it is too dark.");
+            } else if (!faceInStill) {
+                // Different fact, different words. A missing face says nothing about the light.
+                problems = com.instinct.videorecorder.Lang.tr("No face was found in the photo, so the light on your face could not be checked. Take it again with your face in the middle of the picture.");
+            } else if (faceMean < 80 && this.shotLiveLuma > 95) {
+                // The still and the live frame disagree about the same face, so the region was not
+                // measured where it should be. Say nothing about the light rather than mislead him.
+                this.photoNumbers = this.photoNumbers + ", still and live disagreed on the face light so no verdict was given";
+            } else if (faceMean < 80) {
+                // The same 80 and 95 lines the live dark warning uses, measured on his face in the
+                // still rather than on the whole frame, where one bright window lifts the average.
+                problems = com.instinct.videorecorder.Lang.tr("The photo is too dark. Your face is barely lit. Turn on a light, or move near a window.");
+            } else if (brightFrac > 0.45d) {
+                problems = com.instinct.videorecorder.Lang.tr("The photo is washed out. The light is too strong.");
+            } else {
+                // Both axes, always named. "From the side" is useless to a blind user.
+                java.lang.StringBuilder light = new java.lang.StringBuilder();
+                java.lang.StringBuilder advice = new java.lang.StringBuilder();
+                if (top - bottom > 22) {
+                    light.append(com.instinct.videorecorder.Lang.tr("The light is above you, on your forehead."));
+                    advice.append(com.instinct.videorecorder.Lang.tr("Tilt the phone down a little, or step back."));
+                } else if (bottom - top > 22) {
+                    light.append(com.instinct.videorecorder.Lang.tr("The light is below you, under your chin."));
+                    advice.append(com.instinct.videorecorder.Lang.tr("Raise the phone a little."));
+                }
+                if (right - left > 25) {
+                    // The saved photo is not mirrored, so a brighter right side is light on his left.
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your left."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your left."));
+                } else if (left - right > 25) {
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your right."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your right."));
+                }
+                if (this.shotBacklit) {
+                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is behind you."));
+                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn around so the light is in front of you."));
+                }
+                this.lastLightWords = light.toString();
+                if (light.length() > 0) {
+                    problems = light.toString() + " " + advice.toString();
+                }
+            }
+            java.lang.String extra = "";
+            if (this.shotYaw != 0 || this.shotPitch != 0) {
+                extra = com.instinct.videorecorder.Lang.tr("Your head was turned at the shot.");
+            } else if (this.shotRoll == 1) {
+                extra = com.instinct.videorecorder.Lang.tr("Your head was tilted at the shot.");
+            }
+            if (this.shotFaces > 1) {
+                extra = extra + (extra.length() > 0 ? " " : "") + com.instinct.videorecorder.Lang.tr("There was more than one person in the picture.");
+            }
+            if (problems.length() == 0) {
+                problems = extra;
+            } else if (extra.length() > 0) {
+                problems = problems + " " + extra;
+            }
+            return problems;
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "photo check failed", th);
+            this.photoNumbers = "check failed: " + th;
+            return "";
+        }
+    }
+
+    /**
+     * Ends the silence after a shot on his own terms.
+     *
+     * The quiet after a photo was leaving him stranded: getting back to the centre is exactly what
+     * the guidance is for, so waiting to be centred before it speaks again is a closed loop. His
+     * press breaks it. The guidance then runs exactly as it did before the first photo: same lines,
+     * same rules, same tones.
+     */
+    public void resumeGuidance() {
+        say(com.instinct.videorecorder.Lang.tr("Guidance back on."));
+        this.ui.postDelayed(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                com.instinct.videorecorder.MainActivity.this.photoQuiet = false;
+                com.instinct.videorecorder.MainActivity.this.spokenKey = "";
+                com.instinct.videorecorder.MainActivity.this.pendingKey = "";
+                com.instinct.videorecorder.MainActivity.this.lastGuideAt = 0L;
+                com.instinct.videorecorder.MainActivity.this.lastVerdictKey = null;
+                com.instinct.videorecorder.MainActivity.this.logEvent("guidance resumed by his press");
+            }
+        }, 1200L);
+    }
+
+    /** Everything the app said at the click, plus where he was, as one readable block. */
+    private java.lang.String shotResultText(java.lang.String problems) {
+        java.lang.StringBuilder sb = new java.lang.StringBuilder();
+        sb.append(com.instinct.videorecorder.Lang.tr("Photo result. "));
+        // Where the face was, how far away, and the face count are only said when the still
+        // actually had a face in it. Saying "Face 3.6% left of centre" and "no face was found"
+        // in one breath is the contradiction he reported.
+        if (this.shotFaceInStill) {
+            if (java.lang.Math.abs(this.lastShotDx) < 0.01d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face in the centre. "));
+            } else {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDx)))
+                  .append(com.instinct.videorecorder.Lang.tr(this.lastShotDx > 0.0d ? " right of centre. " : " left of centre. "));
+            }
+            if (java.lang.Math.abs(this.lastShotDy) >= 0.01d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Head ")).append(unsignedPct(java.lang.Math.abs(this.lastShotDy)))
+                  .append(com.instinct.videorecorder.Lang.tr(this.lastShotDy > 0.0d ? " below the middle. " : " above the middle. "));
+            }
+            if (this.shotDistCm > 0.0d) {
+                sb.append(com.instinct.videorecorder.Lang.tr("Face distance ")).append(java.lang.Math.round(this.shotDistCm)).append(com.instinct.videorecorder.Lang.tr(" centimetres.")).append(" ");
+            }
+        }
+        // The live count can be zero on a frame while the still has his face in it. The
+        // missing-face sentence belongs to the still's own check and nowhere else, so it can
+        // never share a line with a light verdict.
+        if (this.shotFaceInStill && this.shotFaces > 0) {
+            sb.append(com.instinct.videorecorder.Lang.tr("Faces ")).append(this.shotFaces).append(". ");
+        }
+        if (problems.length() > 0) {
+            sb.append(problems);
+        } else {
+            sb.append(com.instinct.videorecorder.Lang.tr("No problem found."));
+        }
+        return sb.toString();
+    }
+
+    /** Puts the text on screen without announcing it: it is read when he goes to it. */
+    private void showShotResult(java.lang.String text) {
+        try {
+            if (this.shotResultView == null) {
+                return;
+            }
+            this.shotResultView.setText(text);
+            this.shotResultView.setContentDescription(text);
+            this.shotResultView.setVisibility(0);
+        } catch (java.lang.Throwable th) {
+        }
+    }
+
+    private static int lumaOf(int pixel) {
+        return ((((pixel >> 16) & 255) * 77) + (((pixel >> 8) & 255) * 150) + ((pixel & 255) * 29)) >> 8;
+    }
+
+    /** He decides when a photo reaches the phone's gallery. Nothing goes there on its own. */
+    public void saveLastPhoto() {
+        java.io.File file = this.lastPhotoFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no photo to save."));
+            return;
+        }
+        java.lang.String name = file.getName();
+        boolean ok = copyPhotoToGallery(file, name);
+        say(com.instinct.videorecorder.Lang.tr(ok ? "Photo saved to your phone." : "The photo could not be saved."));
+        logEvent("photo saved to gallery: " + name + " " + ok);
+    }
+
+    public void deleteLastPhoto() {
+        java.io.File file = this.lastPhotoFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no photo to delete."));
+            return;
+        }
+        boolean ok = file.delete();
+        if (ok) {
+            this.lastPhotoFile = null;
+            this.lastPhotoName = null;
+        }
+        say(com.instinct.videorecorder.Lang.tr(ok ? "Photo deleted." : "The photo could not be deleted."));
+        logEvent("photo deleted: " + ok);
+    }
+
+    /**
+     * He names the photo before it goes anywhere, so the friends he sends it to know what it is
+     * of. The name travels with the file into the gallery and into the share.
+     */
+    public void nameLastPhoto() {
+        final java.io.File file = this.lastPhotoFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no photo to name."));
+            return;
+        }
+        try {
+            final android.widget.EditText input = new android.widget.EditText(this);
+            input.setHint(com.instinct.videorecorder.Lang.tr("What is this photo of?"));
+            input.setContentDescription(com.instinct.videorecorder.Lang.tr("What is this photo of?"));
+            input.setTextSize(20.0f);
+            new android.app.AlertDialog.Builder(this)
+                    .setTitle(com.instinct.videorecorder.Lang.tr("Name this photo"))
+                    .setView(input)
+                    .setPositiveButton(com.instinct.videorecorder.Lang.tr("Save the name"), new android.content.DialogInterface.OnClickListener() {
+                        @Override // android.content.DialogInterface.OnClickListener
+                        public void onClick(android.content.DialogInterface dialogInterface, int i) {
+                            java.lang.String wanted = input.getText() == null ? "" : input.getText().toString().trim();
+                            applyPhotoName(wanted);
+                        }
+                    })
+                    .setNegativeButton(com.instinct.videorecorder.Lang.tr("Cancel"), (android.content.DialogInterface.OnClickListener) null)
+                    .show();
+            say(com.instinct.videorecorder.Lang.tr("Type a name for the photo, then press Save the name."));
+        } catch (java.lang.Throwable th) {
+            logEvent("name dialog failed: " + th);
+            say(com.instinct.videorecorder.Lang.tr("The name box could not open."));
+        }
+    }
+
+    private void applyPhotoName(java.lang.String wanted) {
+        java.io.File file = this.lastPhotoFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no photo to name."));
+            return;
+        }
+        java.lang.String cleaned = wanted.replaceAll("[\\\\/:*?\"<>|]", " ").trim();
+        if (cleaned.length() > 40) {
+            cleaned = cleaned.substring(0, 40).trim();
+        }
+        if (cleaned.length() == 0) {
+            say(com.instinct.videorecorder.Lang.tr("The name was empty, so the photo keeps its number."));
+            return;
+        }
+        java.io.File target = new java.io.File(file.getParentFile(), cleaned + ".jpg");
+        int n = 2;
+        while (target.exists() && !target.equals(file)) {
+            target = new java.io.File(file.getParentFile(), cleaned + " " + n + ".jpg");
+            n++;
+        }
+        if (target.equals(file)) {
+            say(com.instinct.videorecorder.Lang.tr("The photo is already called ") + cleaned + ".");
+            return;
+        }
+        if (file.renameTo(target)) {
+            this.lastPhotoFile = target;
+            this.lastPhotoName = target.getName();
+            say(com.instinct.videorecorder.Lang.tr("Photo named ") + cleaned + ".");
+            logEvent("photo renamed to " + target.getName());
+        } else {
+            say(com.instinct.videorecorder.Lang.tr("The photo could not be renamed."));
+        }
+    }
+
+    /** Shares the unsaved photo straight out of the app. Nothing is added to the gallery. */
+    public void shareLastPhoto() {
+        java.io.File file = this.lastPhotoFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no photo to share."));
+            return;
+        }
+        shareFile(file, "image/jpeg", com.instinct.videorecorder.Lang.tr("Share photo"));
+    }
+
+    /** Shares the finished recording straight out of the app, without saving it first. */
+    public void shareLastRecording() {
+        java.io.File file = this.currentFile;
+        if (file == null || !file.exists()) {
+            say(com.instinct.videorecorder.Lang.tr("There is no recording to share."));
+            return;
+        }
+        shareFile(file, "video/mp4", com.instinct.videorecorder.Lang.tr("Share the last recording"));
+    }
+
+    /**
+     * Sends a share straight at Telegram, skipping Android's chooser.
+     *
+     * He sends the report from Telegram, so the chooser is one step he does not need. If Telegram
+     * is not installed the intent throws and the caller falls back to the normal chooser.
+     *
+     * @return true when Telegram was opened.
+     */
+    private boolean shareToTelegram(android.content.Intent intent) {
+        try {
+            android.content.Intent direct = new android.content.Intent(intent);
+            direct.setPackage("org.telegram.messenger");
+            direct.addFlags(268435456);
+            startActivity(direct);
+            this.telegramShares++;
+            logEvent("share went straight to Telegram");
+            return true;
+        } catch (java.lang.Throwable th) {
+            logEvent("Telegram was not available for the share, using the chooser: " + th);
+            return false;
+        }
+    }
+
+    private void shareFile(java.io.File file, java.lang.String mime, java.lang.String title) {
+        try {
+            android.net.Uri uri = com.instinct.videorecorder.ShareProvider.uriFor(file, mime);
+            android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+            intent.setType(mime);
+            intent.putExtra("android.intent.extra.STREAM", uri);
+            intent.addFlags(1);
+            startActivity(android.content.Intent.createChooser(intent, title));
+            say(com.instinct.videorecorder.Lang.tr("Choose where to share it."));
+            logEvent("share opened for " + file.getAbsolutePath());
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "share failed", th);
+            say(com.instinct.videorecorder.Lang.tr("Sharing did not open."));
+        }
+    }
+
+    private boolean copyPhotoToGallery(java.io.File file, java.lang.String name) {
+        java.io.FileInputStream in = null;
+        android.net.Uri uri = null;
+        try {
+            android.content.ContentValues values = new android.content.ContentValues();
+            values.put("_display_name", name);
+            values.put("mime_type", "image/jpeg");
+            values.put("relative_path", android.os.Environment.DIRECTORY_PICTURES + "/VideoRecorder");
+            uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) {
+                return false;
+            }
+            in = new java.io.FileInputStream(file);
+            java.io.OutputStream out = getContentResolver().openOutputStream(uri);
+            byte[] buffer = new byte[8192];
+            while (true) {
+                int read = in.read(buffer);
+                if (read <= 0) {
+                    break;
+                }
+                out.write(buffer, 0, read);
+            }
+            out.flush();
+            out.close();
+            in.close();
+            in = null;
+            return true;
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "gallery copy failed", th);
+            if (uri != null) {
+                try {
+                    getContentResolver().delete(uri, null, null);
+                } catch (java.lang.Throwable th2) {
+                }
+            }
+            return false;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (java.io.IOException e) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Loud mode: hold the phone's media volume at its maximum while the app is open, so the
+     * guidance and the tones carry in a noisy room. The level he had is put back when he leaves
+     * the app or turns it off, and the report says when it is holding the volume up.
+     */
+    /** The phone's own tilt, so the app can stop him photographing the ceiling. */
+    private void startTilt() {
+        try {
+            if (this.sensorManager != null) {
+                return;
+            }
+            this.sensorManager = (android.hardware.SensorManager) getSystemService("sensor");
+            if (this.sensorManager == null) {
+                return;
+            }
+            android.hardware.Sensor sensor = this.sensorManager.getDefaultSensor(1);
+            if (sensor == null) {
+                return;
+            }
+            this.sensorManager.registerListener(new android.hardware.SensorEventListener() {
+                @Override // android.hardware.SensorEventListener
+                public void onSensorChanged(android.hardware.SensorEvent event) {
+                    float x = event.values[0];
+                    float y = event.values[1];
+                    float z = event.values[2];
+                    double roll = java.lang.Math.atan2(x, java.lang.Math.sqrt((y * y) + (z * z))) * 180.0d / java.lang.Math.PI;
+                    com.instinct.videorecorder.MainActivity.this.deviceRoll = (float) roll;
+                    com.instinct.videorecorder.MainActivity.this.deviceRollKnown = true;
+                }
+
+                @Override // android.hardware.SensorEventListener
+                public void onAccuracyChanged(android.hardware.Sensor sensor2, int accuracy) {
+                }
+            }, sensor, 200000);
+        } catch (java.lang.Throwable th) {
+            logEvent("tilt sensor failed: " + th);
+        }
+    }
+
+    /** Speaks once per tilt episode, and only while the camera is actually seeing him. */
+    private void checkTilt(long now) {
+        if (!this.deviceRollKnown) {
+            return;
+        }
+        float roll = java.lang.Math.abs(this.deviceRoll);
+        if (roll > 14.0f) {
+            if (this.tiltBadSince == 0L) {
+                this.tiltBadSince = now;
+            }
+            if (this.tiltState == 0 && now - this.tiltBadSince > 2000L && this.lastFrameMs != 0 && now - this.lastFrameMs < 3000L) {
+                this.tiltState = 1;
+                speak(com.instinct.videorecorder.Lang.tr("The phone is tilted. Hold it level."), true);
+                logEvent("tilt warning at " + java.lang.Math.round(this.deviceRoll) + " degrees");
+            }
+            return;
+        }
+        this.tiltBadSince = 0L;
+        if (roll < 7.0f) {
+            this.tiltState = 0;
+        }
+    }
+
+    private void applyLoud() {
+        try {
+            android.media.AudioManager audio = (android.media.AudioManager) getSystemService("audio");
+            if (audio == null) {
+                return;
+            }
+            int max = audio.getStreamMaxVolume(3);
+            if (this.loudMode) {
+                if (this.savedMusicVolume < 0) {
+                    this.savedMusicVolume = audio.getStreamVolume(3);
+                }
+                if (audio.getStreamVolume(3) < max) {
+                    audio.setStreamVolume(3, max, 0);
+                }
+            } else if (this.savedMusicVolume >= 0) {
+                audio.setStreamVolume(3, this.savedMusicVolume, 0);
+                this.savedMusicVolume = -1;
+            }
+        } catch (java.lang.Throwable th) {
+            logEvent("loud mode failed: " + th);
+        }
+    }
+
+    /** Counts, frame by frame, how much of the take his face was actually in. */
+    private void noteTakeFrame(boolean faceInFrame, long now) {
+        long delta = this.recLastTick == 0L ? 0L : now - this.recLastTick;
+        this.recLastTick = now;
+        if (delta <= 0L || delta > 1500L) {
+            return;
+        }
+        this.recTotalMs += delta;
+        if (faceInFrame) {
+            this.recFaceMs += delta;
+            if (this.recOutStart != 0L) {
+                this.recOutSegments.add(new long[]{this.recOutStart, now});
+                this.recOutStart = 0L;
+            }
+        } else {
+            this.recOutMs += delta;
+            if (this.recOutStart == 0L) {
+                this.recOutStart = now;
+            }
+        }
+    }
+
+    /**
+     * How the take actually went, in his words, because he cannot watch his own video.
+     * Silence when the whole take was fine: the take-length line has already said the rest.
+     */
+    private java.lang.String finishTakeFrames() {
+        long total = this.recTotalMs;
+        long faceMs = this.recFaceMs;
+        long outMs = this.recOutMs;
+        java.util.ArrayList<long[]> segments = new java.util.ArrayList<>(this.recOutSegments);
+        if (this.recOutStart != 0L) {
+            segments.add(new long[]{this.recOutStart, android.os.SystemClock.uptimeMillis()});
+        }
+        this.recTotalMs = 0L;
+        this.recFaceMs = 0L;
+        this.recOutMs = 0L;
+        this.recLastTick = 0L;
+        this.recOutStart = 0L;
+        this.recOutSegments.clear();
+        if (total < 3000L) {
+            return "";
+        }
+        java.lang.String line;
+        if (outMs < total / 50L) {
+            line = com.instinct.videorecorder.Lang.tr("You were in frame the whole time.");
+        } else {
+            line = com.instinct.videorecorder.Lang.tr("You were out of frame for ") + java.lang.Math.round(outMs / 1000.0d) + com.instinct.videorecorder.Lang.tr(" seconds.");
+            int shown = 0;
+            for (int i = 0; i < segments.size() && shown < 2; i++) {
+                long[] seg = segments.get(i);
+                if (seg[1] - seg[0] < 1000L) {
+                    continue;
+                }
+                long startMs = seg[0] - (this.recStartedAtShown == 0L ? 0L : 0L);
+                line = line + " " + com.instinct.videorecorder.Lang.tr("Between ") + clockWords(seg[0]) + com.instinct.videorecorder.Lang.tr(" and ") + clockWords(seg[1]) + ".";
+                shown++;
+            }
+        }
+        this.lastTakeFrames = line;
+        logEvent("take frames: total " + total + " ms, face " + faceMs + " ms, out " + outMs + " ms, segments " + segments.size());
+        return line;
+    }
+
+    private long recStartedAtShown;
+
+    /** A time inside the take, counted from the start of the take, as 0:34. */
+    private java.lang.String clockWords(long at) {
+        long start = this.recStartedAtShown;
+        if (start == 0L) {
+            start = at;
+        }
+        long ms = java.lang.Math.max(0L, at - start);
+        long secs = ms / 1000L;
+        return (secs / 60L) + ":" + (secs % 60L < 10L ? "0" : "") + (secs % 60L);
+    }
+
+    /**
+     * True when his face sits within about one per cent of the centred boundary, where a spoken
+     * line would only be replaced a moment later.
+     */
+    private boolean nearBoundary() {
+        double acrossGap = java.lang.Math.abs(java.lang.Math.abs(this.curDx) - com.instinct.videorecorder.Guide.DEAD_X);
+        double downGap = java.lang.Math.abs(java.lang.Math.abs(this.curDy) - com.instinct.videorecorder.Guide.DEAD_Y);
+        return acrossGap < 0.01d || downGap < 0.01d;
+    }
+
+    /** A small signed percentage, for the report only. */
+    private static java.lang.String unsignedPct(double fraction) {
+        return java.lang.Math.round(java.lang.Math.abs(fraction) * 1000.0d) / 10.0d + "%";
+    }
+
+    private static java.lang.String pct(double fraction) {
+        java.lang.String sign = fraction < 0.0d ? "-" : "+";
+        return sign + java.lang.Math.round(java.lang.Math.abs(fraction) * 1000.0d) / 10.0d + "%";
+    }
+
+    /**
+     * The shutter. A real click, on the media stream at full level, so the phone's silent or
+     * vibrate mode does not swallow it and it cannot be mistaken for one of the guidance tones.
+     * It is the sound that tells him the photo happened, so it plays at the capture, and it plays
+     * only when a capture was actually issued.
+     */
+    private void playShutter() {
+        try {
+            if (this.shutterId <= 0) {
+                loadShutter();
+            }
+            if (this.shutterId > 0 && this.soundPool != null) {
+                this.soundPool.play(this.shutterId, 1.0f, 1.0f, 1, 0, 1.0f);
+            }
+        } catch (java.lang.Throwable th) {
+            android.util.Log.w(TAG, "shutter click failed", th);
+        }
+    }
+
+    private void loadShutter() {
+        try {
+            java.io.File file = new java.io.File(getFilesDir(), "shutter.wav");
+            if (!file.exists() || file.length() == 0L) {
+                java.io.InputStream in = getAssets().open("shutter.wav");
+                java.io.FileOutputStream out = new java.io.FileOutputStream(file);
+                byte[] buffer = new byte[8192];
+                while (true) {
+                    int read = in.read(buffer);
+                    if (read <= 0) {
+                        break;
+                    }
+                    out.write(buffer, 0, read);
+                }
+                out.close();
+                in.close();
+            }
+            if (this.soundPool == null) {
+                android.media.AudioAttributes attributes = soundAttributes();
+                this.soundPool = new android.media.SoundPool.Builder().setMaxStreams(2).setAudioAttributes(attributes).build();
+            }
+            this.shutterId = this.soundPool.load(file.getAbsolutePath(), 1);
+        } catch (java.lang.Throwable th) {
+            this.shutterId = -1;
+            logEvent("shutter sound could not be loaded: " + th);
+        }
+    }
+
     private void closeReader() {
         android.media.ImageReader imageReader = this.reader;
         if (imageReader != null) {
@@ -2642,6 +5170,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             this.reader = null;
         }
+        closePhotoReader();
     }
 
     private void releaseCamera() {
@@ -3069,6 +5598,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return;
         }
         int faceCount = countFaces(dets, 0.06d);
+        int fno = this.frameNo + 1;
+        this.frameNo = fno;
+        this.framesSinceReconfig = this.framesSinceReconfig + 1;
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis, faceCount);
         this.lastMovePx = state.movedPx;
         noteMove(uptimeMillis, state.movedPx);
@@ -3095,6 +5627,10 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastBoxPxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
             this.lastBoxPxH = (int) java.lang.Math.round(bhd * ((double) (bh > 0 ? bh : i2)));
             this.lastBoxAt = uptimeMillis;
+            this.traceNo[this.traceN % 10] = fno;
+            this.traceCy[this.traceN % 10] = (int) java.lang.Math.round((by + (bhd / 2.0d)) * 100.0d);
+            this.traceRot[this.traceN % 10] = i3;
+            this.traceN = this.traceN + 1;
         }
         this.faceCountNow = faceCount;
         int countToSay = this.countGate.step(faceCount, uptimeMillis);
@@ -3104,35 +5640,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingCountText = com.instinct.videorecorder.Talk.faceCountWords(countToSay);
             this.pendingCountSay = true;
             this.logEvent(this.pendingCountText);
-        }
-        if (this.spotCoaching) {
-            if (uptimeMillis > this.spotCoachingUntil) {
-                this.spotCoaching = false;
-                this.pendingSpotText = "Stopped following your saved spot.";
-                this.pendingSpotSay = true;
-            } else if (has) {
-                double spotCx = this.prefs.getFloat("spot_cx", 0.5f);
-                double spotCy = this.prefs.getFloat("spot_cy", 0.45f);
-                double spotW = this.prefs.getFloat("spot_w", 0.3f);
-                double spotDist = (this.distanceCheck.using() ? "matrix" : "eyes").equals(this.prefs.getString("spot_dist_src", "")) ? this.prefs.getFloat("spot_dist", 0.0f) : 0.0d;
-                double dx = (bx + (bwd / 2.0d)) - spotCx;
-                double dy = (by + (bhd / 2.0d)) - spotCy;
-                com.instinct.videorecorder.MpFaceMesh.Mesh meshSpot = this.lastMesh;
-                double distNow = (meshSpot != null && meshSpot.found) ? meshSpot.distanceCm : 0.0d;
-                double sizeRatio = spotW > 0.01d ? bwd / spotW : 1.0d;
-                java.lang.String line = com.instinct.videorecorder.Talk.spotLine(dx, dy, sizeRatio, distNow, spotDist);
-                if (line.length() == 0) {
-                    this.spotCoaching = false;
-                    this.pendingSpotText = "You are back at your saved spot.";
-                    this.pendingSpotSay = true;
-                    this.logEvent("back at the saved spot");
-                } else if (!line.equals(this.spotSpokenKey) && uptimeMillis - this.lastSpotSayAt >= 3000L) {
-                    this.spotSpokenKey = line;
-                    this.lastSpotSayAt = uptimeMillis;
-                    this.pendingSpotText = line;
-                    this.pendingSpotSay = true;
-                }
-            }
         }
         int centreLuma = bright != null ? centreLuma(bright, bw, bh) : 0;
         int boxLuma = (bright == null || !has) ? -1 : meanLumaRect(bright, bw, bh, bx, by, bwd, bhd);
@@ -3160,6 +5667,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastOffsetY = (by + (bhd / 2.0d)) - 0.45d;
             this.lastOffsetPxX = this.lastOffsetX * ((double) (bw > 0 ? bw : i));
             this.lastOffsetPxY = this.lastOffsetY * ((double) (bh > 0 ? bh : i2));
+            this.analysisW = bw > 0 ? bw : i;
+            this.analysisH = bh > 0 ? bh : i2;
         }
         java.lang.String extra = "";
         java.lang.String extraKey = "";
@@ -3239,6 +5748,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
         }
         final boolean liveBox = has;
+        final boolean centreLatched = has && this.centreLatch.step(bx, by, bwd, bhd, has);
+        final boolean centreTight = has && this.centreLatch.tight();
+        if (has) {
+            this.curBoxLuma = boxLuma;
+            this.curDx = (bx + (bwd / 2.0d)) - 0.5d;
+            this.curDy = (by + (bhd / 2.0d)) - com.instinct.videorecorder.Guide.TARGET_Y;
+            this.curBoxX = bx;
+            this.curBoxY = by;
+            this.curBoxW = bwd;
+            this.curBoxH = bhd;
+        }
         final java.lang.String key = guide[0] + extraKey;
         java.lang.String englishText = extra.isEmpty() ? guide[1] : guide[1] + extra;
         java.lang.String translatedText = com.instinct.videorecorder.Lang.buildGuidance(key);
@@ -3255,18 +5775,102 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     com.instinct.videorecorder.MainActivity.this.repeatCount = 0;
                     com.instinct.videorecorder.MainActivity.this.noteGuideChange();
                 }
-                boolean centred = liveBox && com.instinct.videorecorder.Guide.centredPosition(key);
+                boolean centred = centreLatched;
                 if (centred && !com.instinct.videorecorder.MainActivity.this.centredNow) {
                     com.instinct.videorecorder.MainActivity.this.centredDips++;
                 }
                 com.instinct.videorecorder.MainActivity.this.centredNow = centred;
                 int cue = com.instinct.videorecorder.MainActivity.this.cueGate.step(centred, android.os.SystemClock.uptimeMillis());
                 if (cue == 1) {
+                    if (com.instinct.videorecorder.MainActivity.this.photoQuiet && android.os.SystemClock.uptimeMillis() - com.instinct.videorecorder.MainActivity.this.lastPhotoAt > 1500L) {
+                        com.instinct.videorecorder.MainActivity.this.photoQuiet = false;
+                    }
                     com.instinct.videorecorder.MainActivity.this.centredEntries++;
                     com.instinct.videorecorder.MainActivity.this.centredAnnounced++;
                     com.instinct.videorecorder.MainActivity.this.centreCue();
+                    // Auto fires only in the tight band, never in the tone's margin: the photo is
+                    // the strictest case, so this call is the one that demands it.
                 } else if (cue == -1) {
                     com.instinct.videorecorder.MainActivity.this.stopBeep();
+                }
+                // Automatic photo, built on the trigger that already reached the shot: the centre cue
+                // fires 1 on the frame the face enters the band, which is the arrival the tone sounds
+                // for. That arrival arms the shot. The shot then waits until the face has held still
+                // for the chosen time, and the wait starts again whenever the face moves. The shot
+                // disarms, so a new arrival is needed for the next photo: one steady visit, one photo,
+                // no rapid fire. A camera that is still writing or rebuilding does not consume the
+                // wait: the shot fires the moment the camera is free.
+                if (com.instinct.videorecorder.MainActivity.this.photoMode && com.instinct.videorecorder.MainActivity.this.autoPhoto) {
+                    long settleNow = android.os.SystemClock.uptimeMillis();
+                    if (cue == 1) {
+                        com.instinct.videorecorder.MainActivity.this.settleArmed = true;
+                        com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                        com.instinct.videorecorder.MainActivity.this.tightDx = com.instinct.videorecorder.MainActivity.this.curDx;
+                        com.instinct.videorecorder.MainActivity.this.tightDy = com.instinct.videorecorder.MainActivity.this.curDy;
+                        com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                    }
+                    if (!centred) {
+                        if (com.instinct.videorecorder.MainActivity.this.outOfBandSince == 0L) {
+                            com.instinct.videorecorder.MainActivity.this.outOfBandSince = settleNow;
+                        }
+                    } else {
+                        com.instinct.videorecorder.MainActivity.this.outOfBandSince = 0L;
+                    }
+                    if (!com.instinct.videorecorder.MainActivity.this.settleArmed
+                            && com.instinct.videorecorder.MainActivity.this.outOfBandSince != 0L
+                            && settleNow - com.instinct.videorecorder.MainActivity.this.outOfBandSince > 1000L) {
+                        // A second out of the band is a fresh visit, whether or not the cue gate
+                        // fires again. This is what re-arms it for the next photo.
+                        com.instinct.videorecorder.MainActivity.this.settleArmed = true;
+                        com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                        com.instinct.videorecorder.MainActivity.this.autoArmedCount++;
+                    }
+                    if (!com.instinct.videorecorder.MainActivity.this.settleArmed) {
+                        if (centred) {
+                            com.instinct.videorecorder.MainActivity.this.autoHeldInBand++;
+                        }
+                    } else if (!centred) {
+                        // A dropped frame or a step out of the centre band is not a reason to give up:
+                        // the wait restarts and the arm is kept, so a dark room where the box flickers
+                        // still ends in a photo instead of nothing.
+                        com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                        com.instinct.videorecorder.MainActivity.this.autoFrameDrops++;
+                    } else {
+                        double dxNow = com.instinct.videorecorder.MainActivity.this.curDx;
+                        double dyNow = com.instinct.videorecorder.MainActivity.this.curDy;
+                        if (com.instinct.videorecorder.MainActivity.this.tightSince == 0L) {
+                            com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                        } else if (java.lang.Math.abs(dxNow - com.instinct.videorecorder.MainActivity.this.tightDx) > 0.025d
+                                || java.lang.Math.abs(dyNow - com.instinct.videorecorder.MainActivity.this.tightDy) > 0.025d) {
+                            com.instinct.videorecorder.MainActivity.this.tightSince = settleNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDx = dxNow;
+                            com.instinct.videorecorder.MainActivity.this.tightDy = dyNow;
+                            com.instinct.videorecorder.MainActivity.this.autoSettleRestarts++;
+                        }
+                        long settleNeed = com.instinct.videorecorder.MainActivity.this.autoSettleMode == 0 ? 600L : 2600L;
+                        boolean cameraFree = !com.instinct.videorecorder.MainActivity.this.photoBusy
+                                && com.instinct.videorecorder.MainActivity.this.session != null
+                                && com.instinct.videorecorder.MainActivity.this.sessionReady
+                                && com.instinct.videorecorder.MainActivity.this.photoReader != null;
+                        if (!cameraFree) {
+                            com.instinct.videorecorder.MainActivity.this.autoWaitedForCamera++;
+                        } else if (settleNow - com.instinct.videorecorder.MainActivity.this.tightSince >= settleNeed) {
+                            // Counted only when the capture request was really issued, which is what
+                            // takePhoto's answer means. A refusal leaves it armed to try again.
+                            if (com.instinct.videorecorder.MainActivity.this.takePhoto(false)) {
+                                com.instinct.videorecorder.MainActivity.this.autoFired++;
+                                com.instinct.videorecorder.MainActivity.this.settleArmed = false;
+                                com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
+                            } else {
+                                com.instinct.videorecorder.MainActivity.this.autoRefused++;
+                            }
+                        }
+                    }
+                } else {
+                    com.instinct.videorecorder.MainActivity.this.settleArmed = false;
+                    com.instinct.videorecorder.MainActivity.this.tightSince = 0L;
                 }
                 boolean offCentre = liveBox && !centred && com.instinct.videorecorder.Guide.hasBox(key);
                 if (offCentre) {
@@ -3274,11 +5878,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 } else {
                     com.instinct.videorecorder.MainActivity.this.stopOffCue();
                 }
+                if (com.instinct.videorecorder.MainActivity.this.recording) {
+                    com.instinct.videorecorder.MainActivity.this.noteTakeFrame(liveBox, android.os.SystemClock.uptimeMillis());
+                }
                 com.instinct.videorecorder.MainActivity.this.guide(key, text);
-                if (com.instinct.videorecorder.MainActivity.this.pendingSpotSay) {
-                    com.instinct.videorecorder.MainActivity.this.pendingSpotSay = false;
-                    com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.MainActivity.this.pendingSpotText);
-                } else if (com.instinct.videorecorder.MainActivity.this.pendingCountSay) {
+                if (com.instinct.videorecorder.MainActivity.this.pendingCountSay) {
                     com.instinct.videorecorder.MainActivity.this.pendingCountSay = false;
                     com.instinct.videorecorder.MainActivity.this.sayQueued(com.instinct.videorecorder.MainActivity.this.pendingCountText);
                 }
@@ -3528,6 +6132,12 @@ public class MainActivity extends android.app.Activity implements android.view.S
             say(com.instinct.videorecorder.Lang.tr("There is not enough free space to record. Free some space, then try again."));
             return;
         }
+        this.recTotalMs = 0L;
+        this.recFaceMs = 0L;
+        this.recOutMs = 0L;
+        this.recLastTick = 0L;
+        this.recOutStart = 0L;
+        this.recOutSegments.clear();
         this.currentFile = newMovieFile();
         this.recorder = new android.media.MediaRecorder();
         try {
@@ -3565,6 +6175,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.pendingRecordStart = false;
             this.recording = true;
             this.recStartedAt = android.os.SystemClock.uptimeMillis();
+            applyVideoLight();
             this.paused = false;
             runOnUiThread(new java.lang.Runnable() { // from class: com.instinct.videorecorder.MainActivity.26
                 @Override // java.lang.Runnable
@@ -3632,6 +6243,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         safeReleaseRecorder();
         logEvent("recorder stopped");
         this.recording = false;
+        applyVideoLight();
         this.recStartedAt = 0;
         this.paused = false;
         this.recorderSurface = null;
@@ -3639,6 +6251,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         java.io.File file2 = this.currentFile;
         long durationMs = (file2 == null || !file2.exists()) ? -1L : fileDurationMs(file2);
         this.lastTakeMs = durationMs;
+        this.recStartedAtShown = wallMs > 0L ? android.os.SystemClock.uptimeMillis() - wallMs : 0L;
         this.lastWallMs = wallMs;
         this.lastDropMs = (durationMs > 0L && wallMs > durationMs + 1500L) ? wallMs - durationMs : 0L;
         this.lastTakePlayable = durationMs > 0L;
@@ -3660,8 +6273,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
             say(com.instinct.videorecorder.Lang.tr("Nothing was recorded. Double tap Start recording to try again."));
             return;
         }
+        java.lang.String frameSummary = finishTakeFrames();
         showResult();
-        say(com.instinct.videorecorder.Lang.tr("Recording saved in the app. Choose Save video to phone, or Share video.") + " " + com.instinct.videorecorder.Lang.stopLine((int) (durationMs / 1000L)));
+        say(com.instinct.videorecorder.Lang.tr("Recording saved in the app. Choose Save video to phone, or Share video.") + " " + com.instinct.videorecorder.Lang.stopLine((int) (durationMs / 1000L)) + (frameSummary.length() > 0 ? " " + frameSummary : ""));
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -3844,6 +6458,50 @@ public class MainActivity extends android.app.Activity implements android.view.S
         this.btnPause.setText(com.instinct.videorecorder.Lang.tr(this.paused ? "Resume recording" : "Pause recording"));
         this.btnStop.setEnabled(this.recording);
         this.btnWhere.setEnabled(true);
+        boolean photo = this.photoMode;
+        this.btnStart.setVisibility(photo ? 8 : 0);
+        this.btnPause.setVisibility(photo ? 8 : 0);
+        this.btnStop.setVisibility(photo ? 8 : 0);
+        if (this.btnMode != null) {
+            this.btnMode.setEnabled(!this.recording);
+            this.btnMode.setVisibility(0);
+        }
+        if (this.btnAuto != null) {
+            this.btnAuto.setVisibility(photo ? 0 : 8);
+            this.btnAuto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnShot != null) {
+            this.btnShot.setVisibility(photo ? 0 : 8);
+            this.btnShot.setEnabled(photo && !this.recording);
+        }
+        if (this.btnSavePhoto != null) {
+            this.btnSavePhoto.setVisibility(photo ? 0 : 8);
+            this.btnSavePhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnDelPhoto != null) {
+            this.btnDelPhoto.setVisibility(photo ? 0 : 8);
+            this.btnDelPhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnSharePhoto != null) {
+            this.btnSharePhoto.setVisibility(photo ? 0 : 8);
+            this.btnSharePhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.shotResultView != null) {
+            this.shotResultView.setVisibility(photo ? 0 : 8);
+        }
+        if (this.btnAnotherPhoto != null) {
+            this.btnAnotherPhoto.setVisibility(photo ? 0 : 8);
+            this.btnAnotherPhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnNamePhoto != null) {
+            this.btnNamePhoto.setVisibility(photo ? 0 : 8);
+            this.btnNamePhoto.setEnabled(photo && !this.recording);
+        }
+        if (this.btnShareRec != null) {
+            this.btnShareRec.setVisibility(photo ? 8 : 0);
+            this.btnShareRec.setEnabled(!photo && !this.recording);
+        }
+        updateModeLabels();
         android.widget.Button button2 = this.btnDiagnose;
         if (button2 != null) {
             button2.setEnabled(true);
@@ -3857,6 +6515,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
     protected void onPause() {
         super.onPause();
         this.appPaused = true;
+        if (this.loudMode && this.savedMusicVolume >= 0) {
+            try {
+                android.media.AudioManager audio = (android.media.AudioManager) getSystemService("audio");
+                if (audio != null) {
+                    audio.setStreamVolume(3, this.savedMusicVolume, 0);
+                }
+            } catch (java.lang.Throwable th) {
+            }
+        }
         stopOffCue();
         stopBeep();
         try {
@@ -3873,9 +6540,37 @@ public class MainActivity extends android.app.Activity implements android.view.S
     }
 
     @Override // android.app.Activity
+    public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        try {
+            int action = event.getActionMasked();
+            long now = android.os.SystemClock.uptimeMillis();
+            if (action == 0 || action == 2) {
+                this.touchQuietUntil = now + 2500L;
+            } else if (action == 1 || action == 3) {
+                this.touchQuietUntil = now + 800L;
+            }
+        } catch (java.lang.Throwable th) {
+        }
+        return super.dispatchTouchEvent(event);
+    }
+
+    private void readAccessibility() {
+        try {
+            android.view.accessibility.AccessibilityManager manager = (android.view.accessibility.AccessibilityManager) getSystemService("accessibility");
+            if (manager != null) {
+                this.touchExploration = manager.isTouchExplorationEnabled();
+            }
+        } catch (java.lang.Throwable th) {
+            this.touchExploration = false;
+        }
+    }
+
+    @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
         this.appPaused = false;
+        applyLoud();
+        readAccessibility();
         if (this.surfaceReady && !this.cameraOpen) {
             openCamera();
         }

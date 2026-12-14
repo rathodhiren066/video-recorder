@@ -592,3 +592,35 @@ sha256 d00167810faec1f138e1836a529a6318645188fbb0b8c03b31963f5eb15ef24e, for the
   cuts held off.
 - The 529 dropped live frames and 365 held-backs in his session are the same detector stutter on dark
   frames; nothing is changed for it, and it can no longer cost the light check.
+
+## 8.26 (versionCode 91) - instrumentation only, to settle which box is speaking
+
+He is right that two numbers in one report cannot both be true of one box. 8.24's report said the
+shot was centred (photo line: across -2.9%, down +1.1%) while the Centre block said the box was at
+91% down and cut off at the bottom edge. Both of those come from the same fields in this build's
+predecessor, but from two different instants: the photo line copies curDx/curDy at the moment
+takePhoto runs, and the Centre block prints lastBox/lastOffset from the most recent analysed frame,
+which can be many frames later and after the camera was reconfigured for the large still. The old
+wording ("the box the verdict was made on") made those two instants look like one.
+
+Nothing about guidance, thresholds, the tone, the still path or the recording path is changed in
+this build. What it adds is the evidence needed to name the fault:
+
+- Every analysed frame now has a frame number, and the box in the Centre line carries it.
+- The photo fact line carries the same identity at the shot: "at the shot the box was centred X%
+  across and Y% down on frame #N", so the shot instant and the report instant can be compared.
+- A vertical trace line prints the tracked box's vertical centre for the last ten frames, newest
+  first, as frame#:percent down the frame. A jump from 46% to 91% in one frame is a bug; a drift
+  over ten frames is his face really moving.
+- A restart line prints how many times the camera was opened or reconfigured, how long ago, and how
+  many frames have been analysed since. If the vertical jump lands on a restart, the reconfigure
+  path owns it.
+
+What the next report will prove, in one line each: whether the 91% box is older than the shot box
+(frame numbers), whether it moved in one frame or many (trace), and whether it followed a camera
+reopen (restart line).
+
+The still-side change built as 8.25 (decode the still honouring EXIF orientation and add the quarter
+turn the frame needs, then run the detector on that upright bitmap) rides along, because it was
+built and verified before this instruction arrived. It cannot affect the live guidance path: it runs
+only when the live box was lost at the shot, and it is wrapped in a catch that falls back.
