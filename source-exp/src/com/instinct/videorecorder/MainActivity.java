@@ -272,9 +272,14 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int speechCutsHeldOff;
     private volatile int speechQueuedBehind;
     private volatile int lightStateSpoken = -1;
+    private volatile int lightStateCandidate = -1;
+    private volatile long lightCandidateSince;
     private volatile int pendingLightState = -1;
     private volatile long pendingLightAt;
+    private volatile long lastLightAnnouncedAt;
     private volatile int lightAnnouncements;
+    private volatile int lightAnnouncementsSkipped;
+    private volatile int lightChangesSeen;
     private volatile int lightAnnouncementsDropped;
     private volatile int autoFiredInMargin;
     private volatile int speechCutOnNewLine;
@@ -477,19 +482,34 @@ public class MainActivity extends android.app.Activity implements android.view.S
             }
             if (com.instinct.videorecorder.MainActivity.this.pendingLightState >= 0) {
                 long waited = uptimeMillis - com.instinct.videorecorder.MainActivity.this.pendingLightAt;
-                if (waited > 5000L) {
+                // The centring line speaks almost constantly, so waiting for a silent moment starved
+                // this completely: fourteen changes, nothing said. It takes the first gap it finds,
+                // and if a line is still going after 1.2 seconds it takes the voice anyway, the way
+                // the centre word does. It is one short sentence and it is rate limited, so it
+                // cannot loop or talk over him every few seconds.
+                if (com.instinct.videorecorder.MainActivity.this.photoQuiet) {
                     com.instinct.videorecorder.MainActivity.this.pendingLightState = -1;
                     com.instinct.videorecorder.MainActivity.this.lightAnnouncementsDropped++;
-                } else if (!com.instinct.videorecorder.MainActivity.this.speechBusy(uptimeMillis) && !com.instinct.videorecorder.MainActivity.this.photoQuiet) {
+                } else if (!com.instinct.videorecorder.MainActivity.this.speechBusy(uptimeMillis) || waited >= 1200L) {
                     int lightToSay = com.instinct.videorecorder.MainActivity.this.pendingLightState;
                     com.instinct.videorecorder.MainActivity.this.pendingLightState = -1;
-                    com.instinct.videorecorder.MainActivity.this.lightAnnouncements++;
-                    if (lightToSay == 0) {
-                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is on your face now."), true);
-                    } else if (lightToSay == 1) {
-                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("It is too dark to see your face. Move to a brighter place, or turn on a light."), true);
+                    int lightFresh = com.instinct.videorecorder.MainActivity.this.darkState ? 1 : ((com.instinct.videorecorder.MainActivity.this.lastSeg != null && com.instinct.videorecorder.MainActivity.this.lastSeg.ok && com.instinct.videorecorder.MainActivity.this.lastSeg.backlit) ? 2 : 0);
+                    if (lightFresh != lightToSay) {
+                        // The light moved again while this waited. Saying the old news would be a
+                        // claim about a state he is no longer in, so it is dropped, not spoken.
+                        com.instinct.videorecorder.MainActivity.this.lightAnnouncementsDropped++;
+                        com.instinct.videorecorder.MainActivity.this.lightStateSpoken = lightFresh;
                     } else {
-                        com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is behind you. Turn around so the light is in front of you."), true);
+                        com.instinct.videorecorder.MainActivity.this.lightAnnouncements++;
+                        com.instinct.videorecorder.MainActivity.this.lastLightAnnouncedAt = uptimeMillis;
+                        com.instinct.videorecorder.MainActivity.this.lightStateSpoken = lightToSay;
+                        if (lightToSay == 0) {
+                            com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is on your face now."), true);
+                        } else if (lightToSay == 1) {
+                            com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("It is too dark to see your face. Move to a brighter place, or turn on a light."), true);
+                        } else {
+                            com.instinct.videorecorder.MainActivity.this.speak(com.instinct.videorecorder.Lang.tr("The light is behind you. Turn around so the light is in front of you."), true);
+                        }
                     }
                 }
             }
@@ -2176,7 +2196,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech cuts held off because the line had just started: ").append(this.speechCutsHeldOff).append(" times\n");
-        sb.append("Light announcements: spoken ").append(this.lightAnnouncements).append(" times on a change of light, dropped ").append(this.lightAnnouncementsDropped).append(" times because a line was speaking or the camera was quiet; automatic shots that fired while the words for that frame did not say centred ").append(this.autoFiredInMargin).append("\n");
+        sb.append("Light announcements: ").append(this.lightChangesSeen).append(" changes of light seen, spoken ").append(this.lightAnnouncements).append(" times, ").append(this.lightAnnouncementsSkipped).append(" skipped because the last one was under 8 seconds ago, ").append(this.lightAnnouncementsDropped).append(" dropped because the camera was quiet or a photo was being handled; automatic shots that fired while the words for that frame did not say centred ").append(this.autoFiredInMargin).append("\n");
         sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append(", new lines queued behind a line that had just started ").append(this.speechQueuedBehind).append(", old lines replaced after 1.2 s ").append(this.speechCutOnNewLine).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
@@ -6040,10 +6060,21 @@ public class MainActivity extends android.app.Activity implements android.view.S
         int lightNow = this.darkState ? 1 : ((segNow != null && segNow.ok && segNow.backlit) ? 2 : 0);
         if (this.lightStateSpoken < 0) {
             this.lightStateSpoken = lightNow;
-        } else if (lightNow != this.lightStateSpoken && this.pendingLightState < 0) {
-            this.lightStateSpoken = lightNow;
+            this.lightStateCandidate = lightNow;
+            this.lightCandidateSince = uptimeMillis;
+        } else if (lightNow != this.lightStateCandidate) {
+            // A flicker is not a change: the new state has to hold before it is worth saying.
+            this.lightStateCandidate = lightNow;
+            this.lightCandidateSince = uptimeMillis;
+        } else if (lightNow != this.lightStateSpoken && this.pendingLightState < 0 && uptimeMillis - this.lightCandidateSince >= 600L) {
+            this.lightChangesSeen++;
             if (this.photoQuiet || uptimeMillis < this.diagnosticUntil) {
                 this.lightAnnouncementsDropped++;
+                this.lightStateSpoken = lightNow;
+            } else if (uptimeMillis - this.lastLightAnnouncedAt < 8000L) {
+                // Said too recently to say again. The state is recorded so it is not owed later.
+                this.lightAnnouncementsSkipped++;
+                this.lightStateSpoken = lightNow;
             } else {
                 this.pendingLightState = lightNow;
                 this.pendingLightAt = uptimeMillis;

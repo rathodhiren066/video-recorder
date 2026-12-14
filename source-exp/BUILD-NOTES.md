@@ -827,3 +827,20 @@ The GitHub Pages copy at https://rathodhiren066.github.io/video-recorder/Accessi
 publishes minutes later and is the nicer address to offer once it is live. A build at night is urgent,
 so the raw link is the one that always resolves, and the Pages link is the follow-up, never the first.
 Verify either one by downloading it back and comparing the sha256 with the built file.
+
+## 8.32 (versionCode 97) - the light announcement actually gets said
+
+8.31 built the light announcement and then dropped all fourteen of them: it waited for the voice to be
+free, and the centring line occupies the voice almost permanently, so it starved. That is a priority
+problem, not a timing one.
+
+Now: a change of light must hold for 600 ms before it counts (a flicker is not a change), it is spoken
+at the first gap in the speech, and if a line is still going after 1.2 seconds it takes the voice the
+way the centre word does. One short sentence, at most once every 8 seconds, and if the light has moved
+again by the time it is due it is dropped rather than saying something no longer true. The report
+counts changes seen, spoken, skipped for the rate limit and dropped for a quiet camera or a stale
+state, so a starvation would show as a number rather than a silence.
+
+The backlight side sentence is left exactly as it was: it says the side when the two sides differ by
+more than 25 and refuses to invent one when they are close, which is what his 186 against 170 session
+proved it does.
