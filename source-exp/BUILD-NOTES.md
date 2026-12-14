@@ -659,3 +659,29 @@ Also added, to name the next thing in one report instead of another five builds:
   centred, and a count of the times the tone was stopped for lack of frames.
 - The photo line's face count is now labelled as the live detector on the frame the photo was taken
   on, so it can never be read as the still's own result.
+
+## 8.28 (versionCode 93) - backlight on the still, and the cut that was counted but not stopped
+
+The geometry half of the photo result is right and is not touched: 6.0% right of centre and 1.3%
+below the middle matched the photo he sent.
+
+The light half was wrong for a plain reason. The still never measured the light around his face at
+all: the only backlight sentence in the photo check was driven by the live segmenter's answer at the
+instant of the shot, so a photo taken against a bright window with his face in shadow came back as
+"No problem found" whenever the live segmenter had not called it. The report's own numbers showed
+it: face box average 140, middle of the frame 181.
+
+8.28 measures a ring around his face on the still's own pixels, the box widened by half its size on
+every side and clipped to the frame, and applies the same rule the live warning uses (MpSeg): a
+surround over 80, and a face more than 25 darker than that surround. When that holds it says "The
+light is behind you.", adds "The light is coming from your left/right." when one side of the ring is
+more than 25 brighter than the other, and advises "Turn around so the light is in front of you."
+Behind him now wins over which side of his own face is brighter, because "turn a little" is the
+wrong instruction when the window is behind him. Every one of those sentences already existed in
+Hindi and Gujarati, so nothing new needs translating.
+
+The speech cut was a leftover. cutSpeechForNewState counted the line as held off and then stopped
+the engine anyway, so the report said "speech cuts held off" while the cut happened. The stop is
+gone. A new guidance line now queues behind a line that started less than 1.2 seconds ago, so a
+sentence in progress finishes, and only a line older than that is replaced, close to its end. Both
+paths are counted separately in the report.

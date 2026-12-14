@@ -270,6 +270,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int toneOnFrames;
     private volatile int toneRestartsAfterStall;
     private volatile int speechCutsHeldOff;
+    private volatile int speechQueuedBehind;
+    private volatile int speechCutOnNewLine;
     private volatile int telegramShares;
     private java.io.File reportFile;
     private volatile int photoResultFaults;
@@ -2152,7 +2154,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Phone tilt: ").append(this.deviceRollKnown ? java.lang.Math.round(this.deviceRoll) + " degrees" : "no sensor reading").append(", loud mode ").append(this.loudMode ? "on" : "off").append("\n");
         sb.append("Centre word: said ").append(this.centreWordsSpoken).append(" times, protected from a cut ").append(this.centreWordsProtected).append(" times, automatic status summaries now off\n");
         sb.append("Speech cuts held off because the line had just started: ").append(this.speechCutsHeldOff).append(" times\n");
-        sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append("\n");
+        sb.append("Speech: summaries that interrupted a guidance line ").append(this.summaryInterrupts).append(", lines held near the boundary ").append(this.speakHeldAtBoundary).append(", speech cut on a state change ").append(this.speechCutOnFlip).append(", new lines queued behind a line that had just started ").append(this.speechQueuedBehind).append(", old lines replaced after 1.2 s ").append(this.speechCutOnNewLine).append("\n");
         sb.append("Camera report button: ").append(this.diagChars > 0 ? this.diagChars + " characters, utterance vrd" + this.diagUtterStart + " to vrd" + this.utterSeq : "not pressed yet").append("\n");
         sb.append("Automatic photo band: the centre band, the same one as the tone and the word, with no tighter gate\n");
         sb.append("Automatic photo: armed ").append(this.autoArmedCount).append(" times, fired ").append(this.autoFired)
@@ -2172,7 +2174,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
         sb.append("Guidance voice: the app's own engine only; accessibility announcements only while the engine is not ready\n");
         sb.append("TalkBack: touch exploration ").append(this.touchExploration ? "on" : "off").append(", centre band across ").append(pct(com.instinct.videorecorder.Guide.DEAD_X)).append(" down ").append(pct(com.instinct.videorecorder.Guide.DEAD_Y)).append("\n");
         sb.append("Centre now: ").append(this.centredNow ? "inside the band" : "outside the band").append(", across ").append(pct(this.curDx)).append(", down ").append(pct(this.curDy)).append(", entries ").append(this.centredEntries).append(", tone ").append(this.centredTones).append(", off blips ").append(this.offCueBlips).append(", dark warning ").append(this.darkState ? "on" : "off").append("\n");
-        sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
+        sb.append("Voice: ").append(this.ttsReady ? "app engine ready" : "engine not ready").append(", lines handed to speech ").append(this.utterSeq).append(", started ").append(this.utterStarted).append(", cuts on a state change ").append(this.speechCutOnFlip).append(", queued behind a fresh line ").append(this.speechQueuedBehind).append(", summaries interrupting ").append(this.summaryInterrupts).append(", held near the boundary ").append(this.speakHeldAtBoundary).append("\n");
         sb.append("JPEG sizes the camera offers: ").append(this.jpegSizeList.length() > 0 ? this.jpegSizeList : "not read yet").append("\n");
         sb.append("High resolution JPEG sizes: ").append(this.highResList.length() > 0 ? this.highResList : "not read yet").append("\n");
         sb.append("Face mapping on the still: ").append(this.mapUsed).append(", live face light at the shot ").append(this.shotLiveLuma).append("\n");
@@ -2860,7 +2862,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (quiet) {
             this.quietSkips++;
         } else {
-            speak(str2, true);
+            // A line that started less than 1.2 seconds ago is still in the middle of a sentence.
+            // The new line queues behind it instead of wiping it out, so he hears every word; the
+            // tone has already told him the new state, so the words may lag. A line older than
+            // that is close to its end, and flushing it costs him nothing.
+            long lineAge = uptimeMillis - this.lastSpeakAt;
+            boolean young = this.speechBusy(uptimeMillis) && lineAge < 1200L;
+            if (young) {
+                this.speechQueuedBehind++;
+            } else if (this.speechBusy(uptimeMillis)) {
+                this.speechCutOnNewLine++;
+            }
+            speak(str2, !young);
         }
     }
 
@@ -2877,19 +2890,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * now.
      */
     private void cutSpeechForNewState() {
-        // A state change no longer stops the line being spoken, at any age. Losing a word
+        // A state change does not stop the line being spoken, at any age. Losing a word
         // mid-sentence is worse for someone listening only than hearing a sentence about the
         // state he has just left, and he said so: no line may be cut. The next guidance line
         // queues behind whatever is playing, and the centre word still flushes ahead of it.
+        //
+        // 8.28: this used to count the cut and then do it anyway, so the report said the line
+        // was held while the engine was stopped underneath it. The stop is gone. Nothing else
+        // about the tone or the words changes.
         this.speechCutsHeldOff++;
-        try {
-            android.speech.tts.TextToSpeech engine = this.tts;
-            if (engine != null && this.ttsReady) {
-                engine.stop();
-                this.speechCutOnFlip++;
-            }
-        } catch (java.lang.Throwable th) {
-        }
     }
 
     private void maybeSummarise() {
@@ -4597,6 +4606,56 @@ public class MainActivity extends android.app.Activity implements android.view.S
                     gradN++;
                 }
             }
+            // What is around his face, not only on it. A window behind him lifts the surround
+            // while his own face stays in shadow: that is the backlit case the live segmenter
+            // calls out, and until now the still never measured it at all.
+            int padX = java.lang.Math.max(4, (x1 - x0) / 2);
+            int padY = java.lang.Math.max(4, (y1 - y0) / 2);
+            int rx0 = java.lang.Math.max(0, x0 - padX);
+            int ry0 = java.lang.Math.max(0, y0 - padY);
+            int rx1 = java.lang.Math.min(bw, x1 + padX);
+            int ry1 = java.lang.Math.min(bh, y1 + padY);
+            long ringSum = 0L;
+            long ringN = 0L;
+            long rLeftSum = 0L;
+            long rLeftN = 0L;
+            long rRightSum = 0L;
+            long rRightN = 0L;
+            long rTopSum = 0L;
+            long rTopN = 0L;
+            long rBottomSum = 0L;
+            long rBottomN = 0L;
+            int ringMidX = (rx0 + rx1) / 2;
+            int ringMidY = (ry0 + ry1) / 2;
+            for (int y = ry0; y < ry1; y += 2) {
+                for (int x = rx0; x < rx1; x += 2) {
+                    if (x >= x0 && x < x1 && y >= y0 && y < y1) {
+                        continue;
+                    }
+                    int l = lumaOf(px[(y * bw) + x]);
+                    ringSum += l;
+                    ringN++;
+                    if (x < ringMidX) {
+                        rLeftSum += l;
+                        rLeftN++;
+                    } else {
+                        rRightSum += l;
+                        rRightN++;
+                    }
+                    if (y < ringMidY) {
+                        rTopSum += l;
+                        rTopN++;
+                    } else {
+                        rBottomSum += l;
+                        rBottomN++;
+                    }
+                }
+            }
+            int ring = ringN > 0 ? (int) (ringSum / ringN) : mean;
+            int ringLeft = rLeftN > 0 ? (int) (rLeftSum / rLeftN) : 0;
+            int ringRight = rRightN > 0 ? (int) (rRightSum / rRightN) : 0;
+            int ringTop = rTopN > 0 ? (int) (rTopSum / rTopN) : 0;
+            int ringBottom = rBottomN > 0 ? (int) (rBottomSum / rBottomN) : 0;
             int top = topN > 0 ? (int) (topSum / topN) : 0;
             int bottom = bottomN > 0 ? (int) (bottomSum / bottomN) : 0;
             int left = leftN > 0 ? (int) (leftSum / leftN) : 0;
@@ -4609,9 +4668,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.shotFaceInStill = faceInStill;
             int faceMean = (usableBox && faceN > 0) ? (int) (faceSum / faceN) : -1;
             boolean edgeFace = boxX < 0.06d || boxY < 0.06d || (boxX + boxW) > 0.94d || (boxY + boxH) > 0.94d;
+            // The same rule the live segmenter uses (MpSeg): a surround over 80, and a face more
+            // than 25 darker than that surround. Measured here on the still's own pixels.
+            boolean stillBacklit = usableBox && faceN > 0 && ringN > 30 && ring > 80 && (ring - faceMean) > 25;
 
             this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
                     + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right
+                    + ", light around the face " + ring + " (left " + ringLeft + " right " + ringRight + " above " + ringTop + " below " + ringBottom + "), backlight from the still " + (stillBacklit ? "yes" : "no") + " by the live rule: surround over 80 and more than 25 brighter than the face"
                     + ", sharpness " + sharp + " (numbers only, no verdict yet)"
                     + ", the live detector found " + this.shotFaces + (this.shotFaces == 1 ? " face" : " faces") + " on the frame the photo was taken on, the photo itself is checked separately" + (edgeFace ? " one at the edge" : "")
                     + ", distance " + java.lang.Math.round(this.shotDistCm) + " cm"
@@ -4637,25 +4700,35 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 // Both axes, always named. "From the side" is useless to a blind user.
                 java.lang.StringBuilder light = new java.lang.StringBuilder();
                 java.lang.StringBuilder advice = new java.lang.StringBuilder();
-                if (top - bottom > 22) {
+                boolean backlit = stillBacklit || this.shotBacklit;
+                if (backlit) {
+                    // Behind him is the fact that matters, and it wins over which side of his own
+                    // face is brighter: telling him to turn a little when the window is behind him
+                    // sends him the wrong way.
+                    light.append(com.instinct.videorecorder.Lang.tr("The light is behind you."));
+                    if (ringRight - ringLeft > 25) {
+                        light.append(" ").append(com.instinct.videorecorder.Lang.tr("The light is coming from your left."));
+                    } else if (ringLeft - ringRight > 25) {
+                        light.append(" ").append(com.instinct.videorecorder.Lang.tr("The light is coming from your right."));
+                    }
+                    advice.append(com.instinct.videorecorder.Lang.tr("Turn around so the light is in front of you."));
+                } else if (top - bottom > 22) {
                     light.append(com.instinct.videorecorder.Lang.tr("The light is above you, on your forehead."));
                     advice.append(com.instinct.videorecorder.Lang.tr("Tilt the phone down a little, or step back."));
                 } else if (bottom - top > 22) {
                     light.append(com.instinct.videorecorder.Lang.tr("The light is below you, under your chin."));
                     advice.append(com.instinct.videorecorder.Lang.tr("Raise the phone a little."));
                 }
-                if (right - left > 25) {
+                if (!backlit && right - left > 25) {
                     // The saved photo is not mirrored, so a brighter right side is light on his left.
                     light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your left."));
                     advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your left."));
-                } else if (left - right > 25) {
+                } else if (!backlit && left - right > 25) {
                     light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is coming from your right."));
                     advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn a little to your right."));
                 }
-                if (this.shotBacklit) {
-                    light.append(light.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("The light is behind you."));
-                    advice.append(advice.length() > 0 ? " " : "").append(com.instinct.videorecorder.Lang.tr("Turn around so the light is in front of you."));
-                }
+                // The backlight case is handled above, before the side and top clauses, so the
+                // advice can never say "turn a little" when the window is behind him.
                 this.lastLightWords = light.toString();
                 if (light.length() > 0) {
                     problems = light.toString() + " " + advice.toString();
