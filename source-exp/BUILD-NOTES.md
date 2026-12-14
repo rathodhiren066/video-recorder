@@ -685,3 +685,30 @@ the engine anyway, so the report said "speech cuts held off" while the cut happe
 gone. A new guidance line now queues behind a line that started less than 1.2 seconds ago, so a
 sentence in progress finishes, and only a line older than that is replaced, close to its end. Both
 paths are counted separately in the report.
+
+## 8.29 (versionCode 94) - one report, and one spoken choice of where it goes
+
+The short report is gone. There is one button, "Send full diagnostic report", pinned at the top of
+the main screen where the short one used to be, so nothing about the report itself changed.
+
+Where it goes is now decided by what his phone actually offers, not by a package name written into
+the app. On the press, before the report is built, the app asks Android which installed apps accept a
+text share, and records the answer in the report itself: "when he last pressed the report button, his
+phone advertised these apps for a text share: ...". Then:
+
+- Telegram and Instinct both present: a dialog titled "Send the full report" with Telegram, Instinct
+  and Cancel. TalkBack reads the title and each button as he swipes to it. The app speaks the
+  question itself only when TalkBack is off, so the two voices never read the same words.
+- Only Telegram: straight there, "The full report is going to Telegram. Press send."
+- Only Instinct: straight there, "The full report is going to Instinct."
+- Neither: the normal Android chooser, "Choose where to share it."
+
+If Instinct refuses at that instant, he hears "Instinct could not take the report, so it is going to
+Telegram." and it goes there. The manifest gains one intent query for ACTION_SEND text/plain, which
+Android 11 and later need before they will answer that question at all. No permission, no INTERNET,
+no server, and nothing about photos or videos is touched.
+
+Instinct's package is co.instinct.mobile, taken from its own Play Store listing, which also says he
+can "share anything directly from other apps". That listing is evidence, not proof, which is why the
+app asks the phone rather than trusting it: if his phone never lists Instinct, the report says so and
+the button still works.

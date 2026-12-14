@@ -44,6 +44,307 @@ public final class Lang {
     }
 
     static {
+        p("The full report is ready. Where should it go? Telegram or Instinct.",
+          "पूरी रिपोर्ट तैयार है। इसे कहाँ भेजें? टेलीग्राम या इंस्टिंक्ट।",
+          "પૂરી રિપોર્ટ તૈયાર છે. એને ક્યાં મોકલવી? ટેલિગ્રામ કે ઇન્સ્ટિંક્ટ.");
+        p("Send the full report",
+          "पूरी रिपोर्ट भेजें",
+          "પૂરી રિપોર્ટ મોકલો");
+        p("Telegram",
+          "टेलीग्राम",
+          "ટેલિગ્રામ");
+        p("Instinct",
+          "इंस्टिंक्ट",
+          "ઇન્સ્ટિંક્ટ");
+        p("The full report is going to Instinct.",
+          "पूरी रिपोर्ट इंस्टिंक्ट में जा रही है।",
+          "પૂરી રિપોર્ટ ઇન્સ્ટિંક્ટમાં જાય છે.");
+        p("Instinct could not take the report, so it is going to Telegram.",
+          "इंस्टिंक्ट रिपोर्ट नहीं ले सका, इसलिए यह टेलीग्राम जा रही है।",
+          "ઇન્સ્ટિંક્ટ રિપોર્ટ લઈ શક્યું નહીં, તેથી એ ટેલિગ્રામ જાય છે.");
+        p("The full report is going to Telegram. Press send.",
+          "पूरी रिपोर्ट टेलीग्राम में जा रही है। भेजें दबाइए।",
+          "પૂરી રિપોર્ટ ટેલિગ્રામમાં જાય છે. મોકલો દબાવો.");
+        p("The report file could not be written, so the report is going as text instead.",
+          "रिपोर्ट फाइल नहीं बन सकी, इसलिए रिपोर्ट टेक्स्ट के रूप में जा रही है।",
+          "રિપોર્ટ ફાઇલ ન બની, તેથી રિપોર્ટ ટેક્સ્ટ તરીકે જાય છે.");
+        p("No face was found in the photo, so the light on your face could not be checked. Take it again with your face in the middle of the picture.",
+          "फोटो में चेहरा नहीं मिला, इसलिए चेहरे की रोशनी जाँच नहीं जा सकी। फिर से फोटो लें और चेहरा तस्वीर के बीच में रखें।",
+          "ફોટોમાં ચહેરો મળ્યો નહીં, તેથી ચહેરા પરનો પ્રકાશ ચકાસી શકાયો નહીં. ફરી ફોટો લો અને ચહેરો ચિત્રની વચ્ચે રાખો.");
+        p("No face in the photo. ",
+          "फोटो में कोई चेहरा नहीं। ",
+          "ફોટોમાં કોઈ ચહેરો નથી. ");
+        p("Taking the big photo. One moment.",
+          "बड़ी फोटो ले रहे हैं। एक पल रुकिए।",
+          "મોટો ફોટો લઈ રહ્યા છીએ. એક ક્ષણ થોભો.");
+        p("The big photo did not work on this phone, so this one is at the normal size.",
+          "इस फोन पर बड़ी फोटो नहीं बनी, इसलिए यह फोटो सामान्य साइज़ में है।",
+          "આ ફોન પર મોટો ફોટો બન્યો નહીં, તેથી આ ફોટો સામાન્ય સાઇઝમાં છે.");
+        p("The big photo did not work on this phone. Press Take a photo again and it will use the normal size.",
+          "इस फोन पर बड़ी फोटो नहीं बनी। फिर से फोटो लें दबाएँ, अब सामान्य साइज़ में बनेगी।",
+          "આ ફોન પર મોટો ફોટો બન્યો નહીં. ફરી ફોટો લો દબાવો, હવે સામાન્ય સાઇઝમાં બનશે.");
+        p("Your earphones are on the Bluetooth call link, which carries one channel, so the tone cannot come from one side. Wired earphones will give you the side.",
+          "आपके ईयरफोन ब्लूटूथ कॉल लिंक पर हैं, जो एक ही चैनल देता है, इसलिए सुर एक तरफ से नहीं आ सकती। तार वाले ईयरफोन से आपको साइड मिलेगी।",
+          "તમારા ઇયરફોન બ્લૂટૂથ કૉલ લિંક પર છે, જે એક જ ચેનલ આપે છે, તેથી સૂર એક બાજુથી આવી શકતો નથી. તારવાળા ઇયરફોન સાથે તમને બાજુ મળશે.");
+        p("The photo is too dark. Your face is barely lit. Turn on a light, or move near a window.",
+          "फोटो बहुत अंधेरी है। आपका चेहरा मुश्किल से दिख रहा है। लाइट जलाएँ, या खिड़की के पास जाएँ।",
+          "ફોટો બહુ અંધારો છે. તમારો ચહેરો ભાગ્યે જ દેખાય છે. લાઇટ ચાલુ કરો, અથવા બારી પાસે જાઓ.");
+        p("Send full diagnostic report",
+          "पूरी जाँच रिपोर्ट भेजें",
+          "પૂરો તપાસ રિપોર્ટ મોકલો");
+        p("Full report ready. Choose WhatsApp to send it.",
+          "पूरी रिपोर्ट तैयार। भेजने के लिए व्हाट्सऐप चुनें।",
+          "પૂરો રિપોર્ટ તૈયાર. મોકલવા માટે વોટ્સએપ પસંદ કરો.");
+        p("Take another photo",
+          "एक और फोटो लें",
+          "બીજો ફોટો લો");
+        p("Guidance back on.",
+          "मार्गदर्शन फिर चालू।",
+          "માર્ગદર્શન ફરી ચાલુ.");
+        p("Photo result. ",
+          "फोटो का नतीजा। ",
+          "ફોટાનું પરિણામ. ");
+        p("Photo result. No photo yet.",
+          "फोटो का नतीजा। अभी कोई फोटो नहीं।",
+          "ફોટાનું પરિણામ. હજી કોઈ ફોટો નથી.");
+        p("Face in the centre. ",
+          "चेहरा सेंटर में है। ",
+          "ચહેરો સેન્ટરમાં છે. ");
+        p("Face ",
+          "चेहरा ",
+          "ચહેરો ");
+        p(" right of centre. ",
+          " सेंटर से दाईं ओर। ",
+          " સેન્ટરથી જમણી બાજુ. ");
+        p(" left of centre. ",
+          " सेंटर से बाईं ओर। ",
+          " સેન્ટરથી ડાબી બાજુ. ");
+        p("Head ",
+          "सिर ",
+          "માથું ");
+        p(" below the middle. ",
+          " बीच से नीचे है। ",
+          " વચ્ચેથી નીચે છે. ");
+        p(" above the middle. ",
+          " बीच से ऊपर है। ",
+          " વચ્ચેથી ઉપર છે. ");
+        p("Faces ",
+          "चेहरे ",
+          "ચહેરા ");
+        p("No problem found.",
+          "कोई दिक्कत नहीं मिली।",
+          "કોઈ તકલીફ મળી નથી.");
+        p("The light is above you, on your forehead.",
+          "रोशनी आपके ऊपर से आ रही है, माथे पर पड़ रही है।",
+          "પ્રકાશ તમારી ઉપરથી આવે છે, કપાળ પર પડે છે.");
+        p("Tilt the phone down a little, or step back.",
+          "फोन थोड़ा नीचे की ओर झुकाएँ, या एक कदम पीछे जाएँ।",
+          "ફોન થોડો નીચે તરફ ઝુકાવો, અથવા એક ડગલું પાછળ જાઓ.");
+        p("The light is below you, under your chin.",
+          "रोशनी नीचे से आ रही है, ठुड्डी के नीचे से।",
+          "પ્રકાશ નીચેથી આવે છે, ઠોડી નીચેથી.");
+        p("Raise the phone a little.",
+          "फोन थोड़ा ऊपर उठाएँ।",
+          "ફોન થોડો ઉપર ઉપાડો.");
+        p("The light is coming from your left.",
+          "रोशनी आपकी बाईं ओर से आ रही है।",
+          "પ્રકાશ તમારી ડાબી બાજુથી આવે છે.");
+        p("The light is coming from your right.",
+          "रोशनी आपकी दाईं ओर से आ रही है।",
+          "પ્રકાશ તમારી જમણી બાજુથી આવે છે.");
+        p("Turn a little to your left.",
+          "थोड़ा बाईं ओर घूम जाएँ।",
+          "થોડા ડાબી બાજુ ફરી જાઓ.");
+        p("Turn a little to your right.",
+          "थोड़ा दाईं ओर घूम जाएँ.",
+          "થોડા જમણી બાજુ ફરી જાઓ.");
+        p("Turn around so the light is in front of you.",
+          "घूम जाएँ ताकि रोशनी आपके सामने से आए।",
+          "ફરી જાઓ જેથી પ્રકાશ તમારી સામેથી આવે.");
+        p("The phone is tilted. Hold it level.",
+          "फोन तिरछा है। उसे सीधा रखें।",
+          "ફોન તિરછો છે. તેને સીધો રાખો.");
+        p("You were in frame the whole time.",
+          "आप पूरी रिकॉर्डिंग में फ्रेम में रहे।",
+          "તમે આખા રેકોર્ડિંગમાં ફ્રેમમાં રહ્યા.");
+        p("You were out of frame for ",
+          "आप फ्रेम से बाहर रहे ",
+          "તમે ફ્રેમની બહાર રહ્યા ");
+        p(" seconds.",
+          " सेकंड।",
+          " સેકન્ડ.");
+        p("Loud mode",
+          "तेज़ आवाज़ मोड",
+          "મોટા અવાજનો મોડ");
+        p("Loud mode on. Guidance and tones will be as loud as the phone allows.",
+          "तेज़ आवाज़ मोड चालू। मार्गदर्शन और सुर फोन की पूरी आवाज़ में सुनाई देंगे।",
+          "મોટા અવાજનો મોડ ચાલુ. માર્ગદર્શન અને સૂર ફોનના પૂરા અવાજમાં સંભળાશે.");
+        p("Loud mode off.",
+          "तेज़ आवाज़ मोड बंद।",
+          "મોટા અવાજનો મોડ બંધ.");
+        p("Name this photo",
+          "इस फोटो का नाम रखें",
+          "આ ફોટાનું નામ રાખો");
+        p("What is this photo of?",
+          "यह फोटो किसकी है?",
+          "આ ફોટો કોનો છે?");
+        p("Save the name",
+          "नाम सेव करें",
+          "નામ સેવ કરો");
+        p("Cancel",
+          "रद्द करें",
+          "રદ કરો");
+        p("Type a name for the photo, then press Save the name.",
+          "फोटो का नाम लिखें, फिर नाम सेव करें दबाएँ।",
+          "ફોટાનું નામ લખો, પછી નામ સેવ કરો દબાવો.");
+        p("There is no photo to name.",
+          "नाम रखने के लिए कोई फोटो नहीं है।",
+          "નામ રાખવા માટે કોઈ ફોટો નથી.");
+        p("The name was empty, so the photo keeps its number.",
+          "नाम खाली था, इसलिए फोटो अपना नंबर ही रखेगी।",
+          "નામ ખાલી હતું, તેથી ફોટો પોતાનો નંબર રાખશે.");
+        p("The photo is already called ",
+          "फोटो का नाम पहले से ",
+          "ફોટાનું નામ પહેલેથી ");
+        p("Photo named ",
+          "फोटो का नाम रख दिया: ",
+          "ફોટાનું નામ રાખ્યું: ");
+        p("The photo could not be renamed.",
+          "फोटो का नाम नहीं बदल सका।",
+          "ફોટાનું નામ બદલી શકાયું નહીં.");
+        p("The name box could not open.",
+          "नाम का बक्सा नहीं खुल सका।",
+          "નામનું બક્સ ખૂલી શક્યું નહીં.");
+        p("The photo is almost black. Something may be covering the camera, or it is too dark.",
+          "फोटो लगभग काली आई है। कुछ कैमरे को ढक रहा हो सकता है, या बहुत अंधेरा है।",
+          "ફોટો લગભગ કાળો આવ્યો છે. કંઈક કૅમેરાને ઢાંકતું હોઈ શકે, અથવા બહુ અંધારું છે.");
+        p("The photo is washed out. The light is too strong.",
+          "फोटो धुली हुई आई है। रोशनी बहुत तेज़ है।",
+          "ફોટો ધોઈ નાખ્યો જેવો આવ્યો છે. પ્રકાશ બહુ તેજ છે.");
+        p("The light is above you, on your forehead. Tilt the phone down a little, or step back.",
+          "रोशनी आपके ऊपर से आ रही है, माथे पर पड़ रही है। फोन थोड़ा नीचे की ओर झुकाएँ, या एक कदम पीछे जाएँ।",
+          "પ્રકાશ તમારી ઉપરથી આવે છે, કપાળ પર પડે છે. ફોન થોડો નીચે તરફ ઝુકાવો, અથવા એક ડગલું પાછળ જાઓ.");
+        p("The light is coming from the side.",
+          "रोशनी बगल से आ रही है।",
+          "પ્રકાશ બાજુમાંથી આવે છે.");
+        p("Your head was turned at the shot.",
+          "तस्वीर लेते समय सिर घुमा हुआ था।",
+          "ફોટો લેતી વખતે માથું ફરેલું હતું.");
+        p("Your head was tilted at the shot.",
+          "तस्वीर लेते समय सिर तिरछा था।",
+          "ફોટો લેતી વખતે માથું તિરછું હતું.");
+        p("There was more than one person in the picture.",
+          "तस्वीर में एक से ज़्यादा लोग थे।",
+          "ફોટોમાં એકથી વધુ વ્યક્તિ હતા.");
+        p("The camera is running.",
+          "कैमरा चल रहा है।",
+          "કૅમેરો ચાલી રહ્યો છે.");
+        p("The camera is not sending pictures.",
+          "कैमरा तस्वीरें नहीं भेज रहा है।",
+          "કૅમેરો ચિત્રો મોકલતો નથી.");
+        p("Faces in view: ",
+          "चेहरे दिख रहे हैं: ",
+          "ચહેરા દેખાય છે: ");
+        p("Face distance ",
+          "चेहरे की दूरी ",
+          "ચહેરાનું અંતર ");
+        p(" centimetres.",
+          " सेंटीमीटर।",
+          " સેન્ટીમીટર.");
+        p("Brightness ",
+          "रोशनी ",
+          "પ્રકાશ ");
+        p("The light on your face is good.",
+          "आपके चेहरे पर रोशनी ठीक है।",
+          "તમારા ચહેરા પર પ્રકાશ સારો છે.");
+        p("The light is behind you.",
+          "रोशनी आपके पीछे से आ रही है।",
+          "પ્રકાશ તમારી પાછળથી આવે છે.");
+        p("No face in view.",
+          "चेहरा नहीं दिख रहा।",
+          "ચહેરો દેખાતો નથી.");
+        p("Share photo",
+          "फोटो शेयर करें",
+          "ફોટો શેર કરો");
+        p("Share the last recording",
+          "आखिरी रिकॉर्डिंग शेयर करें",
+          "છેલ્લું રેકોર્ડિંગ શેર કરો");
+        p("There is no photo to share.",
+          "शेयर करने के लिए कोई फोटो नहीं है।",
+          "શેર કરવા માટે કોઈ ફોટો નથી.");
+        p("There is no recording to share.",
+          "शेयर करने के लिए कोई रिकॉर्डिंग नहीं है।",
+          "શેર કરવા માટે કોઈ રેકોર્ડિંગ નથી.");
+        p("Choose where to share it.",
+          "चुनें कि कहाँ शेयर करना है।",
+          "પસંદ કરો કે ક્યાં શેર કરવું છે.");
+        p("Save photo to phone",
+          "फोटो फोन में सेव करें",
+          "ફોટો ફોનમાં સેવ કરો");
+        p("Delete the last photo",
+          "आखिरी फोटो मिटाएँ",
+          "છેલ્લો ફોટો ભૂંસો");
+        p("Photo saved to your phone.",
+          "फोटो आपके फोन में सेव हो गई।",
+          "ફોટો તમારા ફોનમાં સેવ થઈ ગયો.");
+        p("There is no photo to save.",
+          "सेव करने के लिए कोई फोटो नहीं है।",
+          "સેવ કરવા માટે કોઈ ફોટો નથી.");
+        p("There is no photo to delete.",
+          "मिटाने के लिए कोई फोटो नहीं है।",
+          "ભૂંસવા માટે કોઈ ફોટો નથી.");
+        p("Photo deleted.",
+          "फोटो मिट गई।",
+          "ફોટો ભૂંસાઈ ગયો.");
+        p("The photo could not be deleted.",
+          "फोटो मिट नहीं सकी।",
+          "ફોટો ભૂંસાઈ શકાયો નહીં.");
+        // ---- photo mode (7.0)
+        p("Photo mode",
+          "फोटो मोड",
+          "ફોટો મોડ");
+        p("Video mode",
+          "वीडियो मोड",
+          "વિડિયો મોડ");
+        p("Photo mode on.",
+          "फोटो मोड चालू।",
+          "ફોટો મોડ ચાલુ.");
+        p("Video mode on.",
+          "वीडियो मोड चालू।",
+          "વિડિયો મોડ ચાલુ.");
+        p("Auto photo on",
+          "ऑटो फोटो चालू",
+          "ઓટો ફોટો ચાલુ");
+        p("Auto photo off",
+          "ऑटो फोटो बंद",
+          "ઓટો ફોટો બંધ");
+        p("Auto photo on. A photo is taken each time your face comes to the centre.",
+          "ऑटो फोटो चालू। जैसे ही चेहरा सेंटर में आएगा, फोटो खींच ली जाएगी।",
+          "ઓટો ફોટો ચાલુ. જેવો ચહેરો સેન્ટરમાં આવશે, ફોટો લઈ લેવાશે.");
+        p("Auto photo off. Use the Take a photo button.",
+          "ऑटो फोटो बंद। फोटो लें बटन दबाएँ।",
+          "ઓટો ફોટો બંધ. ફોટો લો બટન દબાવો.");
+        p("Take a photo",
+          "फोटो लें",
+          "ફોટો લો");
+        p("Photo taken.",
+          "फोटो खींच ली।",
+          "ફોટો લઈ લીધો.");
+        p("Photo taken. It is saved inside the app.",
+          "फोटो खींच ली। वह ऐप के अंदर सेव है।",
+          "ફોટો લઈ લીધો. એ ઍપની અંદર સેવ છે.");
+        p("Photo mode is still starting. One moment.",
+          "फोटो मोड अभी तैयार हो रहा है। एक पल रुकिए।",
+          "ફોટો મોડ હજી તૈયાર થાય છે. એક ક્ષણ થોભો.");
+        p("The photo could not be taken.",
+          "फोटो नहीं खिंच सकी।",
+          "ફોટો લઈ શકાયો નહીં.");
+        p("The photo could not be saved.",
+          "फोटो सेव नहीं हो सकी।",
+          "ફોટો સેવ થઈ શકાયો નહીં.");
+        p("Stop the recording first.",
+          "पहले रिकॉर्डिंग बंद करें।",
+          "પહેલાં રેકોર્ડિંગ બંધ કરો.");
         // ---- guidance that comes from the state machine
         p("Getting the camera ready. One moment.",
           "कैमरा तैयार हो रहा है। एक पल रुकिए।",
@@ -162,9 +463,9 @@ public final class Lang {
         p("The camera needs permission. Allow camera and microphone, then try again.",
           "कैमरा की अनुमति चाहिए। कैमरा और माइक्रोफ़ोन की अनुमति दें, फिर दोबारा कोशिश करें।",
           "કૅમેરાની પરવાનગી જોઈએ. કૅમેરો અને માઇક્રોફોનની પરવાનગી આપો, પછી ફરી પ્રયત્ન કરો.");
-        p("Camera or microphone permission is blocked. Open Android settings, apps, Video Recorder, permissions, and allow camera and microphone.",
-          "कैमरा या माइक्रोफ़ोन की अनुमति बंद है। Android सेटिंग खोलें, ऐप्स, Video Recorder, अनुमतियाँ, और कैमरा तथा माइक्रोफ़ोन चालू करें।",
-          "કૅમેરો કે માઇક્રોફોનની પરવાનગી બંધ છે. Android સેટિંગ્સ ખોલો, એપ્સ, Video Recorder, પરવાનગીઓ, અને કૅમેરો તથા માઇક્રોફોન ચાલુ કરો.");
+        p("Camera or microphone permission is blocked. Open Android settings, apps, Accessible Video Recorder, permissions, and allow camera and microphone.",
+          "कैमरा या माइक्रोफ़ोन की अनुमति बंद है। Android सेटिंग खोलें, ऐप्स, Accessible Video Recorder, अनुमतियाँ, और कैमरा तथा माइक्रोफ़ोन चालू करें।",
+          "કૅમેરો કે માઇક્રોફોનની પરવાનગી બંધ છે. Android સેટિંગ્સ ખોલો, એપ્સ, Accessible Video Recorder, પરવાનગીઓ, અને કૅમેરો તથા માઇક્રોફોન ચાલુ કરો.");
         p("The camera could not start. Double tap Switch camera to try again.",
           "कैमरा शुरू नहीं हो सका। दोबारा कोशिश के लिए कैमरा बदलने वाला बटन डबल टैप करें।",
           "કૅમેરો શરૂ ન થઈ શક્યો. ફરી પ્રયત્ન માટે કૅમેરો બદલવાનું બટન ડબલ ટૅપ કરો.");

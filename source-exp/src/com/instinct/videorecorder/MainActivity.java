@@ -273,6 +273,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int speechQueuedBehind;
     private volatile int speechCutOnNewLine;
     private volatile int telegramShares;
+    private volatile int instinctShares;
+    private volatile java.lang.String shareTargetsReport = "not asked yet";
+    private volatile java.util.List<java.lang.String> shareTargetPkgs = new java.util.ArrayList<java.lang.String>();
     private java.io.File reportFile;
     private volatile int photoResultFaults;
     private volatile boolean captureRetryArmed;
@@ -1585,14 +1588,15 @@ public class MainActivity extends android.app.Activity implements android.view.S
         // mirrors the front camera, which is the setting that was correct on his phone.
         this.btnWhere = addButton(this.recordPanel, "Where is my face now?");
         this.btnDiagnose = addButton(this.recordPanel, "What does the camera see?");
-        this.btnReport = addButton(this.recordPanel, "Send diagnostic report");
+        // 8.29: one report, one button. The short report is gone, and the full report is pinned at
+        // the top of the main screen where the short one used to be.
         this.btnFullReport = addButton(this.recordPanel, "Send full diagnostic report");
-        android.view.ViewGroup reportParent = (android.view.ViewGroup) this.btnReport.getParent();
+        android.view.ViewGroup reportParent = (android.view.ViewGroup) this.btnFullReport.getParent();
         if (reportParent != null) {
-            reportParent.removeView(this.btnReport);
+            reportParent.removeView(this.btnFullReport);
         }
         android.widget.LinearLayout.LayoutParams reportParams = new android.widget.LinearLayout.LayoutParams(-1, dp(52));
-        this.root.addView(this.btnReport, 0, reportParams);
+        this.root.addView(this.btnFullReport, 0, reportParams);
         this.reportInResult = false;
         this.btnStart = addButton(this.recordPanel, "Start recording");
         this.btnPause = addButton(this.recordPanel, "Pause recording");
@@ -1711,12 +1715,6 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 com.instinct.videorecorder.MainActivity.this.speakDiagnostics();
             }
         }));
-        this.btnReport.setOnClickListener(click(new android.view.View.OnClickListener() { // from class: com.instinct.videorecorder.MainActivity.12
-            @Override // android.view.View.OnClickListener
-            public void onClick(android.view.View view) {
-                com.instinct.videorecorder.MainActivity.this.shareReport();
-            }
-        }));
         this.btnFullReport.setOnClickListener(click(new android.view.View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public void onClick(android.view.View view) {
@@ -1755,7 +1753,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             ((android.view.ViewGroup) this.settingsPanel.getParent()).removeView(this.settingsPanel);
         }
         screen.addView(this.settingsPanel);
-        android.view.View[] intoSettings = new android.view.View[]{this.btnAuto, this.btnWhere, this.btnDiagnose, this.btnReport, this.btnFullReport};
+        android.view.View[] intoSettings = new android.view.View[]{this.btnAuto, this.btnWhere, this.btnDiagnose};
         for (int si = 0; si < intoSettings.length; si++) {
             if (intoSettings[si] != null && intoSettings[si].getParent() != null) {
                 ((android.view.ViewGroup) intoSettings[si].getParent()).removeView(intoSettings[si]);
@@ -2166,7 +2164,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", counters agree ").append(this.autoFired <= this.photosTaken ? "yes" : "NO, more fires than photos").append("\n");
         sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
                 .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
-        sb.append("Report shares sent straight to Telegram: ").append(this.telegramShares).append(" times (the chooser is used only when Telegram is missing)\n");
+        sb.append("Report delivery: when he last pressed the report button, his phone advertised these apps for a text share: ").append(this.shareTargetsReport).append("; reports sent to Telegram ").append(this.telegramShares).append(" times, to Instinct ").append(this.instinctShares).append(" times, and the Android chooser is used only when neither is there\n");
         sb.append("Still photo turned before analysis: ").append(this.stillTurnUsed).append(" degrees (EXIF plus the quarter turn the frame needs)\n");
         sb.append("Face found in the still by the detector: ").append(this.stillDetectorFaces).append(" times (used only when the live box was lost at the shot)\n");
         sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
@@ -2477,6 +2475,8 @@ public class MainActivity extends android.app.Activity implements android.view.S
      * app cut off part way, so it is written to a file and shared as that file.
      */
     public void shareFullReport() {
+        // Ask the phone first, so the report itself carries the list of apps it saw at this moment.
+        discoverShareTargets();
         java.lang.String str;
         try {
             str = buildReport();
@@ -2502,31 +2502,169 @@ public class MainActivity extends android.app.Activity implements android.view.S
             android.util.Log.w(TAG, "report file failed", thFile);
             file = null;
         }
-        if (file != null) {
-            say(com.instinct.videorecorder.Lang.tr("The full report is saved as a text file called ")
-                    + file.getName() + com.instinct.videorecorder.Lang.tr(", and Telegram is open. Press send."));
-            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            android.content.Intent fileIntent = new android.content.Intent("android.intent.action.SEND");
-            fileIntent.setType("text/plain");
-            try {
-                fileIntent.putExtra("android.intent.extra.STREAM", com.instinct.videorecorder.ShareProvider.uriFor(file, "text/plain"));
-            } catch (java.lang.Throwable thUri) {
-                fileIntent = null;
-            }
-            if (fileIntent == null || !shareToTelegram(fileIntent)) {
-                shareFile(file, "text/plain", "Send the full diagnostic report");
-            }
-            return;
+        if (file == null) {
+            say(com.instinct.videorecorder.Lang.tr("The report file could not be written, so the report is going as text instead."));
         }
+        chooseReportDestination(file, str);
+    }
+
+    /**
+     * Asks his phone which installed apps will take a text share, so nothing is assumed.
+     *
+     * Android 11 and later hide other apps from this question unless the manifest asks for it, so
+     * the manifest carries an intent query for ACTION_SEND text/plain. No permission is involved.
+     */
+    private void discoverShareTargets() {
+        java.lang.StringBuilder sb = new java.lang.StringBuilder();
+        java.util.ArrayList<java.lang.String> pkgs = new java.util.ArrayList<java.lang.String>();
+        try {
+            android.content.Intent probe = new android.content.Intent("android.intent.action.SEND");
+            probe.setType("text/plain");
+            java.util.List<android.content.pm.ResolveInfo> list = getPackageManager().queryIntentActivities(probe, 0);
+            for (int i = 0; i < list.size(); i++) {
+                android.content.pm.ResolveInfo ri = list.get(i);
+                java.lang.String pkg = ri.activityInfo == null ? "" : ri.activityInfo.packageName;
+                java.lang.String label = "";
+                try {
+                    label = java.lang.String.valueOf(ri.loadLabel(getPackageManager()));
+                } catch (java.lang.Throwable thLabel) {
+                    label = "?";
+                }
+                pkgs.add(pkg);
+                if (sb.length() > 0) {
+                    sb.append("; ");
+                }
+                sb.append(label).append(" (").append(pkg).append(")");
+            }
+            if (sb.length() == 0) {
+                sb.append("none, the phone listed no app that takes a text share");
+            }
+        } catch (java.lang.Throwable th) {
+            sb.append("could not ask the phone: ").append(th);
+        }
+        this.shareTargetPkgs = pkgs;
+        this.shareTargetsReport = sb.toString();
+        logEvent("share targets for a text report: " + sb);
+    }
+
+    /** One report, then one choice, and only between the apps that are actually there. */
+    private void chooseReportDestination(final java.io.File file, final java.lang.String text) {
+        boolean telegram = false;
+        boolean instinct = false;
+        java.util.List<java.lang.String> pkgs = this.shareTargetPkgs;
+        for (int i = 0; i < pkgs.size(); i++) {
+            java.lang.String p = pkgs.get(i);
+            if ("org.telegram.messenger".equals(p)) {
+                telegram = true;
+            } else if ("co.instinct.mobile".equals(p)) {
+                instinct = true;
+            }
+        }
+        if (telegram && instinct) {
+            askReportDestination(file, text);
+        } else if (instinct) {
+            sendReportTo(file, text, "co.instinct.mobile");
+        } else if (telegram) {
+            sendReportTo(file, text, "org.telegram.messenger");
+        } else if (file != null) {
+            shareFile(file, "text/plain", "Send the full diagnostic report");
+        } else {
+            shareReportText(text);
+        }
+    }
+
+    /**
+     * The choice, by ear. TalkBack reads the dialog and every button itself, so the app says
+     * nothing while TalkBack is on; the app speaks the question only when it is the only voice.
+     */
+    private void askReportDestination(final java.io.File file, final java.lang.String text) {
+        if (!this.touchExploration) {
+            say(com.instinct.videorecorder.Lang.tr("The full report is ready. Where should it go? Telegram or Instinct."));
+        }
+        this.ui.post(new java.lang.Runnable() {
+            @Override // java.lang.Runnable
+            public void run() {
+                try {
+                    android.app.AlertDialog.Builder b = new android.app.AlertDialog.Builder(com.instinct.videorecorder.MainActivity.this);
+                    b.setTitle(com.instinct.videorecorder.Lang.tr("Send the full report"));
+                    b.setPositiveButton(com.instinct.videorecorder.Lang.tr("Telegram"), new android.content.DialogInterface.OnClickListener() {
+                        @Override // android.content.DialogInterface.OnClickListener
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            com.instinct.videorecorder.MainActivity.this.sendReportTo(file, text, "org.telegram.messenger");
+                        }
+                    });
+                    b.setNegativeButton(com.instinct.videorecorder.Lang.tr("Instinct"), new android.content.DialogInterface.OnClickListener() {
+                        @Override // android.content.DialogInterface.OnClickListener
+                        public void onClick(android.content.DialogInterface d, int which) {
+                            com.instinct.videorecorder.MainActivity.this.sendReportTo(file, text, "co.instinct.mobile");
+                        }
+                    });
+                    b.setNeutralButton(com.instinct.videorecorder.Lang.tr("Cancel"), null);
+                    b.show();
+                } catch (java.lang.Throwable th) {
+                    logEvent("the report choice could not be shown, going to Telegram: " + th);
+                    sendReportTo(file, text, "org.telegram.messenger");
+                }
+            }
+        });
+    }
+
+    /** Hands the report file to one named app, and says which one out loud. */
+    private void sendReportTo(final java.io.File file, final java.lang.String text, final java.lang.String pkg) {
+        android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
+        intent.setType("text/plain");
+        intent.putExtra("android.intent.extra.SUBJECT", "Video recorder full diagnostic report");
+        boolean attached = false;
+        if (file != null) {
+            try {
+                intent.putExtra("android.intent.extra.STREAM", com.instinct.videorecorder.ShareProvider.uriFor(file, "text/plain"));
+                intent.addFlags(1);
+                attached = true;
+            } catch (java.lang.Throwable thUri) {
+                logEvent("the report file could not be attached, sending the text instead: " + thUri);
+            }
+        }
+        if (!attached) {
+            intent.putExtra("android.intent.extra.TEXT", text);
+        }
+        intent.setPackage(pkg);
+        intent.addFlags(268435456);
+        try {
+            startActivity(intent);
+            this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
+            if ("co.instinct.mobile".equals(pkg)) {
+                this.instinctShares++;
+                logEvent("the full report went to Instinct");
+                say(com.instinct.videorecorder.Lang.tr("The full report is going to Instinct."));
+            } else {
+                this.telegramShares++;
+                logEvent("the full report went to Telegram");
+                say(com.instinct.videorecorder.Lang.tr("The full report is going to Telegram. Press send."));
+            }
+        } catch (java.lang.Throwable th) {
+            logEvent("the report could not be handed to " + pkg + ": " + th);
+            if ("co.instinct.mobile".equals(pkg)) {
+                say(com.instinct.videorecorder.Lang.tr("Instinct could not take the report, so it is going to Telegram."));
+                sendReportTo(file, text, "org.telegram.messenger");
+            } else if (file != null) {
+                shareFile(file, "text/plain", "Send the full diagnostic report");
+            } else {
+                shareReportText(text);
+            }
+        }
+    }
+
+    /** The system chooser with the report as text, for when nothing else can take it. */
+    private void shareReportText(java.lang.String text) {
         try {
             android.content.Intent intent = new android.content.Intent("android.intent.action.SEND");
             intent.setType("text/plain");
-            intent.putExtra("android.content.Intent.EXTRA_SUBJECT", "Video recorder full diagnostic report");
-            intent.putExtra("android.content.Intent.EXTRA_TEXT", str);
+            intent.putExtra("android.intent.extra.SUBJECT", "Video recorder full diagnostic report");
+            intent.putExtra("android.intent.extra.TEXT", text);
             startActivity(android.content.Intent.createChooser(intent, "Send full diagnostic report"));
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            say(com.instinct.videorecorder.Lang.tr("The report file could not be written, so the report is in the share sheet as text instead."));
-        } catch (java.lang.Throwable th2) {
+            say(com.instinct.videorecorder.Lang.tr("Choose where to share it."));
+        } catch (java.lang.Throwable th) {
             say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
         }
     }
