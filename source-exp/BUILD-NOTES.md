@@ -740,3 +740,57 @@ two would put them on opposite sides of 50". If those two ever sit on opposite s
 is mirrored and every left and right in the photo result has to be reversed.
 
 The report also names which rule fired, so the next photo is checkable at a glance.
+
+# WHAT THE NIGHT OF 14 DECEMBER ESTABLISHED ON HIS PHONE - DO NOT UNDO ANY OF IT
+
+Every line below was confirmed by his own report from the phone, and the sentence in quotes is the
+proof as it came back. A future build that changes any of these five things must beat the proof, not
+the comment.
+
+## 1. The still must be analysed by the detector on the decoded photo
+Proof: "Face found in the still by the detector: 3 times", "Face mapping on the still: the detector
+found the face in the still itself, the live box was lost at the shot", and photo results reading
+"Face 1.5% left of centre. Head 1.4% below the middle." on all three photos, at 45 to 46 per cent
+down and 48 to 51 per cent across, which matched the pictures.
+Do not go back to mapping the live box onto the still by aspect alone, and do not assume the still is
+upright: the EXIF turn plus the quarter turn the frame needs is what made this work.
+
+## 2. An empty box must never produce a position or a light number
+Proof: the "faces 0 ... face light -1 ... one at the edge" lines are gone; the same photos now read
+"face light 147" and "face light 150" with no no-face sentence anywhere.
+Do not print a light number, a position offset or a distance when the box that was used is empty or
+older than the frame. Say nothing rather than something plausible.
+
+## 3. The tone must stop when no frame arrives
+Proof: the trace in his report reads "#718:47% [tone on, words in] #717:47% [tone on, words in] ...
+#709:46% [tone on, words in]", the tone and the words agreeing on every frame shown, with the vertical
+steady at 46 to 47 per cent, which is the target. Before this, the tone kept looping through every
+camera reconfigure because nothing called the stop when frames stopped.
+Do not remove the 700 ms watchdog in repeatTick or the cueGate.reset() beside it, and do not raise the
+threshold without his word: the tone claiming centred while the camera is not looking is the exact
+contradiction he complained about for five builds.
+
+## 4. Speech must queue rather than be cut
+Proof: "Speech cut on a state change 0", "lines handed to speech 79, started 74", "Speech cuts held off
+because the line had just started: 2"; then a later session with 491 lines handed and 464 started,
+"new lines queued behind a line that had just started 1", "old lines replaced after 1.2 s 0".
+Do not put engine.stop() back into cutSpeechForNewState, and do not flush a guidance line that started
+less than 1.2 seconds ago. The centre word keeps its own flush.
+
+## 5. Backlight needs the bright-patch rule as well as the average rule
+Proof: "brightest patch around the face 184 with a gap of 62 to the face, backlight from the still yes
+(average rule no, bright patch rule yes)", and what he heard: "The light is behind you. The light is
+coming from your left. Turn around so the light is in front of you."
+The average rule alone is blind to a window on one side: his earlier numbers were surround 132 against
+a face of 112, a gap of 20, while one side of the surround was 172. Keep both tests.
+
+## 6. The left and right convention in the photo result is confirmed
+Proof: "the live box at the shot sat at 51% across in the live frame and the face in the still sits at
+52% across in the saved picture", so there is no mirror flip, and a brighter picture-right side really
+is light on his left. If those two ever land on opposite sides of 50, the still has become mirrored
+and every left and right in the photo result must be reversed.
+
+## 7. The Instinct share path is real
+Proof: the report's own delivery line lists "Instinct (co.instinct.mobile)" among the advertised apps,
+and the file arrived in his Instinct chat. The one button plus the spoken choice is what he uses now;
+the short report button is gone for good and must not come back.
