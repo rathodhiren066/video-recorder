@@ -39,4 +39,12 @@ public final class CentreCueGate {
     public boolean running() {
         return this.running;
     }
+
+    /**
+     * Forget that the tone is running, for when it is stopped by something other than the
+     * guidance, such as the camera going quiet. The next frame that says centred starts it again.
+     */
+    public void reset() {
+        this.running = false;
+    }
 }

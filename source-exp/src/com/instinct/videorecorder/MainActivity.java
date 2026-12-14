@@ -258,6 +258,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int shotCyPct;
     private volatile int shotCxPct;
     private volatile int shotRot;
+    private volatile int lastBoxFrameNo;
+    private volatile int lastDetsFrameNo;
+    private volatile java.lang.String lastDetsReport = "no frame yet";
+    private volatile long lastFrameAnalysedAt;
+    private final java.lang.String[] traceTag = new java.lang.String[10];
+    private volatile int toneStallCount;
+    private volatile long toneStallMs;
+    private volatile long toneStallLongestMs;
+    private volatile int toneWordMismatch;
+    private volatile int toneOnFrames;
+    private volatile int toneRestartsAfterStall;
     private volatile int speechCutsHeldOff;
     private volatile int telegramShares;
     private java.io.File reportFile;
@@ -452,6 +463,17 @@ public class MainActivity extends android.app.Activity implements android.view.S
             if (!z && com.instinct.videorecorder.MainActivity.this.cameraOpen && !com.instinct.videorecorder.MainActivity.this.inResult && com.instinct.videorecorder.MainActivity.this.lastVerdictText != null && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastSpeakAt >= com.instinct.videorecorder.MainActivity.this.watchdogMs()) {
                 com.instinct.videorecorder.MainActivity.access$3208(com.instinct.videorecorder.MainActivity.this);
                 com.instinct.videorecorder.MainActivity.this.maybeRepeat();
+            }
+            if (com.instinct.videorecorder.MainActivity.this.beepOn && com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt > 0L && uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt > 700L) {
+                long quietFor = uptimeMillis - com.instinct.videorecorder.MainActivity.this.lastFrameAnalysedAt;
+                com.instinct.videorecorder.MainActivity.this.toneStallCount = com.instinct.videorecorder.MainActivity.this.toneStallCount + 1;
+                com.instinct.videorecorder.MainActivity.this.toneStallMs = com.instinct.videorecorder.MainActivity.this.toneStallMs + quietFor;
+                if (quietFor > com.instinct.videorecorder.MainActivity.this.toneStallLongestMs) {
+                    com.instinct.videorecorder.MainActivity.this.toneStallLongestMs = quietFor;
+                }
+                com.instinct.videorecorder.MainActivity.this.logEvent("the centre tone was still sounding with no new camera frame for " + quietFor + " ms, so it is stopped until a fresh frame says centred again");
+                com.instinct.videorecorder.MainActivity.this.stopBeep();
+                com.instinct.videorecorder.MainActivity.this.cueGate.reset();
             }
             com.instinct.videorecorder.MainActivity.this.ui.postDelayed(this, 250L);
         }
@@ -2296,9 +2318,9 @@ public class MainActivity extends android.app.Activity implements android.view.S
         if (this.lastBoxAt == 0) {
             boxReport = "none, no face box has been seen yet";
         } else if (liveBoxNow) {
-            boxReport = "frame #" + this.frameNo + ", " + boxWhere + ", fresh this frame, source the tracker fed by the face detector";
+            boxReport = "frame #" + this.lastBoxFrameNo + ", " + boxWhere + ", fresh this frame, source the tracker fed by the face detector";
         } else {
-            boxReport = "no live face box now, so this verdict is not a position at all; the last box was frame #" + this.frameNo + ", " + boxWhere + ", seen " + secs(boxAgeMs) + " s ago, and the offsets below come from that box";
+            boxReport = "no live face box now, so this verdict is not a position at all; the last box was frame #" + this.lastBoxFrameNo + ", " + boxWhere + ", seen " + secs(boxAgeMs) + " s ago, and the offsets below come from that box";
         }
         sb.append("Analysis frame the offsets are measured on: ").append(this.analysisW).append(" wide by ").append(this.analysisH).append(" tall, target line at ")
                 .append(java.lang.Math.round(0.5d * this.analysisW)).append(" px across and ").append(java.lang.Math.round(com.instinct.videorecorder.Guide.TARGET_Y * this.analysisH)).append(" px down; preview surface is ")
@@ -2315,7 +2337,13 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 trace.append(' ');
             }
             trace.append('#').append(this.traceNo[slot]).append(':').append(this.traceCy[slot]).append('%');
+            if (this.traceTag[slot] != null) {
+                trace.append(" [").append(this.traceTag[slot]).append(']');
+            }
         }
+        sb.append("Raw boxes the detector itself returned on frame #").append(this.lastDetsFrameNo).append(", before the tracker touched them: ").append(this.lastDetsReport)
+                .append("; the tracker's box on the newest frame that had one: frame #").append(this.lastBoxFrameNo).append(", ").append(this.lastBoxPxW).append(" by ").append(this.lastBoxPxH).append(" px\n");
+        sb.append("Tone and words on the same frame: the tone sounded on ").append(this.toneOnFrames).append(" frames, and on ").append(this.toneWordMismatch).append(" of those the words for that same frame did not say centred; the tone was stopped for lack of any camera frame ").append(this.toneStallCount).append(" times, ").append(this.toneStallMs).append(" ms in all, longest ").append(this.toneStallLongestMs).append(" ms\n");
         sb.append("Vertical centre of the tracked box, newest first, as frame number then per cent down the frame: ").append(shown == 0 ? "no frame analysed yet" : trace.toString())
                 .append("; camera opened or reconfigured ").append(this.reconfigCount).append(" times, last one ").append(this.lastReconfigAt == 0 ? "never" : secs(ageMs(uptimeMillis, this.lastReconfigAt)) + " s ago")
                 .append(", ").append(this.framesSinceReconfig).append(" frames analysed since that restart out of ").append(this.frameNo).append(" in all\n");
@@ -4585,7 +4613,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.photoNumbers = "face light " + faceMean + " (live warning uses the same scale, on below 80 and off above 95), frame brightness " + mean + ", dark " + pct(darkFrac) + ", blown " + pct(brightFrac)
                     + ", face box light top " + top + " bottom " + bottom + " left " + left + " right " + right
                     + ", sharpness " + sharp + " (numbers only, no verdict yet)"
-                    + ", faces " + this.shotFaces + (edgeFace ? " one at the edge" : "")
+                    + ", the live detector found " + this.shotFaces + (this.shotFaces == 1 ? " face" : " faces") + " on the frame the photo was taken on, the photo itself is checked separately" + (edgeFace ? " one at the edge" : "")
                     + ", distance " + java.lang.Math.round(this.shotDistCm) + " cm"
                     + ", head yaw " + this.shotYaw + " pitch " + this.shotPitch + " roll " + this.shotRoll;
 
@@ -5601,6 +5629,20 @@ public class MainActivity extends android.app.Activity implements android.view.S
         int fno = this.frameNo + 1;
         this.frameNo = fno;
         this.framesSinceReconfig = this.framesSinceReconfig + 1;
+        this.lastFrameAnalysedAt = uptimeMillis;
+        java.lang.StringBuilder dl = new java.lang.StringBuilder();
+        int dn = dets == null ? 0 : dets.size();
+        dl.append(dn).append(dn == 1 ? " box" : " boxes");
+        for (int di = 0; di < dn && di < 4; di++) {
+            com.instinct.videorecorder.Tracker.Det d = dets.get(di);
+            dl.append(di == 0 ? ": " : "; ").append(di + 1).append(" at ")
+                    .append(java.lang.Math.round((d.x + (d.w / 2.0d)) * 100.0d)).append("% across ")
+                    .append(java.lang.Math.round((d.y + (d.h / 2.0d)) * 100.0d)).append("% down, ")
+                    .append(java.lang.Math.round(d.w * 100.0d)).append("% wide, score ")
+                    .append(java.lang.Math.round(d.score * 100.0d) / 100.0d);
+        }
+        this.lastDetsReport = dl.toString();
+        this.lastDetsFrameNo = fno;
         com.instinct.videorecorder.Tracker.State state = this.tracker.update(dets, bw, bh, uptimeMillis, faceCount);
         this.lastMovePx = state.movedPx;
         noteMove(uptimeMillis, state.movedPx);
@@ -5627,6 +5669,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
             this.lastBoxPxW = (int) java.lang.Math.round(bwd * ((double) (bw > 0 ? bw : i)));
             this.lastBoxPxH = (int) java.lang.Math.round(bhd * ((double) (bh > 0 ? bh : i2)));
             this.lastBoxAt = uptimeMillis;
+            this.lastBoxFrameNo = fno;
             this.traceNo[this.traceN % 10] = fno;
             this.traceCy[this.traceN % 10] = (int) java.lang.Math.round((by + (bhd / 2.0d)) * 100.0d);
             this.traceRot[this.traceN % 10] = i3;
@@ -5749,6 +5792,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         final boolean liveBox = has;
         final boolean centreLatched = has && this.centreLatch.step(bx, by, bwd, bhd, has);
+        if (has) {
+            java.lang.String gk = guide[0];
+            java.lang.String vTok = "";
+            int vAt = gk.indexOf("|v=");
+            if (vAt >= 0) {
+                int vEnd = gk.indexOf('|', vAt + 3);
+                vTok = vEnd < 0 ? gk.substring(vAt + 3) : gk.substring(vAt + 3, vEnd);
+            }
+            if (vTok.length() == 0) {
+                vTok = "in";
+            }
+            int slotNow = (this.traceN - 1) % 10;
+            if (slotNow < 0) {
+                slotNow = slotNow + 10;
+            }
+            this.traceTag[slotNow] = (centreLatched ? "tone on" : "tone off") + ", words " + vTok;
+            if (centreLatched) {
+                this.toneOnFrames = this.toneOnFrames + 1;
+            }
+            if (centreLatched && !com.instinct.videorecorder.Guide.centredPosition(gk)) {
+                this.toneWordMismatch = this.toneWordMismatch + 1;
+            }
+        }
         final boolean centreTight = has && this.centreLatch.tight();
         if (has) {
             this.curBoxLuma = boxLuma;

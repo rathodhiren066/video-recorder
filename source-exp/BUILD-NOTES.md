@@ -624,3 +624,38 @@ The still-side change built as 8.25 (decode the still honouring EXIF orientation
 turn the frame needs, then run the detector on that upright bitmap) rides along, because it was
 built and verified before this instruction arrived. It cannot affect the live guidance path: it runs
 only when the live box was lost at the shot, and it is wrapped in a catch that falls back.
+
+## 8.27 (versionCode 92) - the tone that outlived the camera, and the raw boxes
+
+The 8.26 report settled one thing and opened another. The photo path is now right: "Face in the
+centre, the light is coming from your left", box at 52% across and 45% down, on both photos. The
+still side needs nothing more.
+
+What the trace showed: the tracked box sat at 22 to 26 per cent down for ten frames in a row, then
+no box at all for the last 21 seconds, while at the shot (frame #116) it had been at 45 per cent.
+Those are not one box disagreeing with itself, they are two moments about 300 frames apart. There is
+no constant vertical offset in the code path: the box, the spoken line and the tone all read the
+same four numbers on the same frame, and the still path and the live path are the same detector.
+
+The fault this build fixes is a real one and it does explain a tone that says centred while the app
+says something else. The centre tone is a looping sound: it starts on the frame the guidance says
+centred and stops on the frame it says not centred. When the camera goes quiet, no frame arrives, so
+nothing ever calls the stop. Every large still reconfigures the camera, which is one to three
+seconds of silence, and the report shows the camera was reconfigured four times in one session. The
+tone kept sounding through that silence, and the report even claimed "neither sounds without a live
+face box", which was not true while the frames were stopped. A 250 ms tick now stops the tone after
+700 ms with no analysed frame, and resets the cue so a fresh centred frame starts it again. Nothing
+about the band, the target, the words or the meaning of centred is touched.
+
+Also added, to name the next thing in one report instead of another five builds:
+- The raw boxes the detector itself returned on the newest frame it ran on, before the tracker
+  touched them: count, each box's centre across and down, its width and its score. If the tracker
+  picked a false box while a real face was also on the frame, this line shows both.
+- The box's own frame number, not the report's frame number. 8.26 printed the current frame number
+  next to a box that could be hundreds of frames old, which made a 21 second old box look current.
+- Each trace entry now carries the tone and the words for that same frame, e.g.
+  "#431:23% [tone off, words down]".
+- A count of the frames where the tone sounded while the words for the same frame did not say
+  centred, and a count of the times the tone was stopped for lack of frames.
+- The photo line's face count is now labelled as the live detector on the frame the photo was taken
+  on, so it can never be read as the still's own result.
