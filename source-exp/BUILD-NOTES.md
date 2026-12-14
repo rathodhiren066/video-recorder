@@ -819,3 +819,11 @@ and the automatic shutter can fire in the tone's margin, which is wider than the
 line is now added only when the voice is free and can never arrive late, and the report counts
 automatic shots that fired while the words for that frame did not say centred, so the size of that
 margin is visible instead of argued about.
+
+## Delivery rule, from his word on 14 December
+Give the raw link first, every time, for every build:
+https://raw.githubusercontent.com/<user>/<repo>/main/AccessibleVideoRecorder-<version>.apk
+The GitHub Pages copy at https://rathodhiren066.github.io/video-recorder/AccessibleVideoRecorder-<version>.apk
+publishes minutes later and is the nicer address to offer once it is live. A build at night is urgent,
+so the raw link is the one that always resolves, and the Pages link is the follow-up, never the first.
+Verify either one by downloading it back and comparing the sha256 with the built file.
