@@ -244,6 +244,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
     private volatile int autoFrameDrops;
     private volatile int stillDetectorFaces;
     private volatile int speechCutsHeldOff;
+    private volatile int telegramShares;
     private java.io.File reportFile;
     private volatile int photoResultFaults;
     private volatile boolean captureRetryArmed;
@@ -2126,6 +2127,7 @@ public class MainActivity extends android.app.Activity implements android.view.S
                 .append(", counters agree ").append(this.autoFired <= this.photosTaken ? "yes" : "NO, more fires than photos").append("\n");
         sb.append("Automatic photo wait: ").append(this.autoSettleMode == 0 ? "quick, about half a second" : "a few seconds, until the face is steady")
                 .append(", waits restarted by movement ").append(this.autoSettleRestarts).append("\n");
+        sb.append("Report shares sent straight to Telegram: ").append(this.telegramShares).append(" times (the chooser is used only when Telegram is missing)\n");
         sb.append("Face found in the still by the detector: ").append(this.stillDetectorFaces).append(" times (used only when the live box was lost at the shot)\n");
         sb.append("Photo result line written ").append(this.photoResultWrites).append(" times, analysis faults ").append(this.photoResultFaults).append("\n");
         sb.append("Photo result on screen: ").append(this.lastShotText.length() > 0 ? this.lastShotText : "nothing yet").append("\n");
@@ -2435,9 +2437,18 @@ public class MainActivity extends android.app.Activity implements android.view.S
         }
         if (file != null) {
             say(com.instinct.videorecorder.Lang.tr("The full report is saved as a text file called ")
-                    + file.getName() + com.instinct.videorecorder.Lang.tr(", and the share sheet is open. Choose where to send it."));
+                    + file.getName() + com.instinct.videorecorder.Lang.tr(", and Telegram is open. Press send."));
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            shareFile(file, "text/plain", "Send the full diagnostic report");
+            android.content.Intent fileIntent = new android.content.Intent("android.intent.action.SEND");
+            fileIntent.setType("text/plain");
+            try {
+                fileIntent.putExtra("android.intent.extra.STREAM", com.instinct.videorecorder.ShareProvider.uriFor(file, "text/plain"));
+            } catch (java.lang.Throwable thUri) {
+                fileIntent = null;
+            }
+            if (fileIntent == null || !shareToTelegram(fileIntent)) {
+                shareFile(file, "text/plain", "Send the full diagnostic report");
+            }
             return;
         }
         try {
@@ -2475,9 +2486,11 @@ public class MainActivity extends android.app.Activity implements android.view.S
             intent.setType("text/plain");
             intent.putExtra("android.intent.extra.SUBJECT", "Video recorder diagnostic report");
             intent.putExtra("android.intent.extra.TEXT", str);
-            startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
+            if (!shareToTelegram(intent)) {
+                startActivity(android.content.Intent.createChooser(intent, "Send diagnostic report"));
+            }
             this.quietUntil = android.os.SystemClock.uptimeMillis() + 20000;
-            say(com.instinct.videorecorder.Lang.tr("Report ready. Choose WhatsApp to send it."));
+            say(com.instinct.videorecorder.Lang.tr("Report ready in Telegram. Press send."));
         } catch (java.lang.Throwable th2) {
             android.util.Log.w(TAG, "share report failed", th2);
             say(com.instinct.videorecorder.Lang.tr("The share sheet could not open."));
@@ -4727,6 +4740,29 @@ public class MainActivity extends android.app.Activity implements android.view.S
             return;
         }
         shareFile(file, "video/mp4", com.instinct.videorecorder.Lang.tr("Share the last recording"));
+    }
+
+    /**
+     * Sends a share straight at Telegram, skipping Android's chooser.
+     *
+     * He sends the report from Telegram, so the chooser is one step he does not need. If Telegram
+     * is not installed the intent throws and the caller falls back to the normal chooser.
+     *
+     * @return true when Telegram was opened.
+     */
+    private boolean shareToTelegram(android.content.Intent intent) {
+        try {
+            android.content.Intent direct = new android.content.Intent(intent);
+            direct.setPackage("org.telegram.messenger");
+            direct.addFlags(268435456);
+            startActivity(direct);
+            this.telegramShares++;
+            logEvent("share went straight to Telegram");
+            return true;
+        } catch (java.lang.Throwable th) {
+            logEvent("Telegram was not available for the share, using the chooser: " + th);
+            return false;
+        }
     }
 
     private void shareFile(java.io.File file, java.lang.String mime, java.lang.String title) {
