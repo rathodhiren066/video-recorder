@@ -854,3 +854,13 @@ LINK and nothing else, and no attachment transfer is expected or relied on:
 This supersedes the earlier "the file comes from Telegram" arrangement. Every build keeps its own
 versioned filename; nothing is overwritten, renamed or deleted, so an older build stays downloadable
 as a rollback.
+
+## The site front page, from 16 December
+https://rathodhiren066.github.io/video-recorder/ now serves a short page that names the newest build
+and links straight to it, approved by him. index.html holds one marked block, between
+<!-- newest-build --> and <!-- /newest-build -->, and tools/set-newest.py rewrites only that block:
+  python3 tools/set-newest.py 8.33
+It refuses to run if that APK is not in the repo folder or if the marker block is not exactly one.
+Run it on every publish, before the push, so the page can never go stale again.
+The old web recorder page that used to be index.html is kept untouched as old-web-app.html; nothing
+was deleted, and no APK was touched, renamed or overwritten.
